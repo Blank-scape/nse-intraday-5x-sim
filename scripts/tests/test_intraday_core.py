@@ -1,0 +1,352 @@
+import math
+import pytest
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from intraday_core import (
+    ZerodhaMisFriction,
+    compute_daily_atr_pct,
+    compute_time_of_day_rvol,
+    compute_wilder_adx,
+    compute_5m_primitives,
+    build_symbolic_tape_packet,
+    detect_nse_band_wall,
+    is_nse_expiry_day,
+    compute_decoupled_macro,
+    compute_sector_rankings,
+    evaluate_predictability_shield_v21,
+    evaluate_v21_engines,
+    anti_ruin_throttle,
+    size_vol_parity_v21,
+    simulate_trade_honest,
+    edge_rolling,
+    edge_spread,
+    estimate_oneway_exec_cost,
+    evaluate_delise_limit_fill,
+    get_session_timings,
+    simulate_next_open_trade,
+    yang_zhang_vol,
+)
+
+
+def _bar(m_ist: int, o: float, h: float, l: float, c: float, v: float = 100000.0, d: str = "2026-11-26"):
+    return {"dateStr": d, "minutesIst": m_ist, "o": o, "h": h, "l": l, "c": c, "v": v}
+
+
+def test_zerodha_2026_mis_friction_exact():
+    # ₹1,66,667 notional (e.g. qty=100 @ 1666.67, exit 1686.67)
+    res = ZerodhaMisFriction.calculate("LONG", 100, 1666.67, 1686.67, include_slippage=True, exit_legs=1)
+    assert res.brokerage == 40.0  # ₹20 entry + ₹20 exit
+    # NSE rate 0.00307% on turnover ~335334 -> ~10.29 (not old 0.00297%)
+    expected_txn = round((166667.0 + 168667.0) * 0.0000307, 2)
+    assert math.isclose(res.txn_charges, expected_txn, abs_tol=0.05)
+    assert res.stt == round(168667.0 * 0.00025, 2)
+    assert res.slippage > 95.0
+    assert res.total == round(res.statutory + res.slippage, 2)
+
+    # 3-order split caps brokerage at ₹60 (₹20 entry + 2 * ₹20 exit if each leg >= 66667)
+    split = ZerodhaMisFriction.calculate("LONG", 200, 1000.0, 1020.0, include_slippage=False, exit_legs=2)
+    assert split.brokerage == 60.0
+
+
+def test_expiry_calendar_tuesday_and_holiday_shift():
+    # Nov 2026 verified NSE holidays: Nov 10 (Diwali Balipratipada) & Nov 24 (Guru Nanak Jayanti)
+    assert is_nse_expiry_day("2026-11-03") == "NIFTY_WEEKLY"
+    assert is_nse_expiry_day("2026-11-10") == "NONE"  # Diwali holiday
+    assert is_nse_expiry_day("2026-11-09") == "NIFTY_WEEKLY"  # Shifted to Monday
+    assert is_nse_expiry_day("2026-11-24") == "NONE"  # Guru Nanak Jayanti holiday
+    assert is_nse_expiry_day("2026-11-23") == "MONTHLY_EXPIRY"  # Monthly expiry shifted to Monday!
+    assert is_nse_expiry_day("2026-11-26") == "SENSEX_WEEKLY"  # Thursday
+    assert is_nse_expiry_day("2026-11-25") == "NONE"
+
+
+def test_decoupled_macro_overrides_external_when_domestic_strong():
+    # US futures red -0.8% & DXY strong +0.5%, but India up strongly +0.9%
+    macro = compute_decoupled_macro(
+        {"^NSEI": 0.90, "^NSEBANK": 1.05, "^NSEMDCP50": 1.15, "ES=F": -0.75, "NQ=F": -0.90, "DX-Y.NYB": 0.55, "BZ=F": 0.2},
+        fii_net_cr=1200.0,
+    )
+    assert macro["decoupling_active"] is True
+    assert macro["m_domestic"] >= 0.45
+    assert macro["long_mult"] == 0.75  # Scales size, NEVER hard-blocks to 0.0!
+
+    # Weak domestic + strong negative external -> hard block longs
+    macro_bad = compute_decoupled_macro(
+        {"^NSEI": -0.25, "^NSEBANK": -0.20, "^NSEMDCP50": -0.10, "ES=F": -1.5, "NQ=F": -1.8, "DX-Y.NYB": 0.9, "BZ=F": 2.5},
+        fii_net_cr=-2000.0,
+    )
+    assert macro_bad["long_mult"] == 0.0
+
+
+def test_time_of_day_rvol_prevents_morning_bias():
+    prev = [_bar(555 + i * 5, 100, 101, 99, 100.5, v=500000.0, d="2026-11-25") for i in range(12)]
+    prev += [_bar(630 + i * 5, 100, 100.3, 99.8, 100.1, v=50000.0, d="2026-11-25") for i in range(12)]
+    today = [_bar(560, 100, 101.5, 99.8, 101.2, v=1000000.0, d="2026-11-26")]
+    rvol = compute_time_of_day_rvol(today, prev, 560)
+    # 1,000,000 / 500,000 = 2.0x (NOT inflated 20x against 14:00 bar 50k volume!)
+    assert 1.8 <= rvol <= 2.2
+
+
+def test_orb_megaphone_vs_trap_reversal_trend():
+    # Build morning OR30 where Nifty swept below OR30_L, then broke clean above OR30_H and held 2 bars cleanly
+    prev = [_bar(555 + i * 5, 25000, 25020, 24980, 25000, d="2026-11-25") for i in range(20)]
+    or30 = [_bar(555 + i * 5, 25000, 25030, 24980, 25010, d="2026-11-26") for i in range(6)]
+    # Post OR30: first dip below 24980 (24950 trap sweep), then strong uptrend above 25030
+    post = [
+        _bar(585, 25005, 25010, 24950, 24970, v=200000, d="2026-11-26"),
+        _bar(590, 24975, 25050, 24975, 25045, v=220000, d="2026-11-26"),
+        _bar(595, 25045, 25090, 25040, 25085, v=250000, d="2026-11-26"),
+        _bar(600, 25085, 25140, 25080, 25135, v=260000, d="2026-11-26"),
+    ]
+    sec = compute_sector_rankings({"IT": 1.8, "REALTY": 1.4, "METAL": 1.1, "BANK": 0.7, "FIN": 0.6, "AUTO": 0.4, "ENERGY": 0.5, "PHARMA": 0.1, "FMCG": -0.3}, 0.55)
+    gate = evaluate_predictability_shield_v21(
+        600, "2026-11-26", prev + or30 + post, prev + or30 + post,
+        {"price": 17.3, "chgPct": -2.0}, sec, {"daily_pnl_inr": 0.0, "consec_losses": 0}, {}
+    )
+    assert gate["trap_reversal_trend"] is True
+    assert gate["orb_megaphone"] is False
+    assert gate["regime"] in ("SELECTIVE_ROTATION", "TREND_FULL")
+
+
+def test_nse_band_wall_and_symbolic_tape_anonymization():
+    fno = detect_nse_band_wall(9.6, is_fno=True)
+    assert fno["near_wall"] is True
+    assert fno["band_pct"] == 10.0
+
+    cash = detect_nse_band_wall(12.0, is_fno=False)
+    assert cash["near_wall"] is False
+    assert cash["band_pct"] == 20.0
+
+    bars = [_bar(555 + i * 5, 100 + i, 101 + i, 99.5 + i, 100.8 + i) for i in range(10)]
+    prev = [_bar(555 + i * 5, 99, 100, 98.5, 99.5, d="2026-11-25") for i in range(15)]
+    prim = compute_5m_primitives(prev + bars, "2026-11-26", 99.5, daily_atr_pct=2.5)
+    sym_pkt = build_symbolic_tape_packet(prim, sector_rank=1, is_fno=True, anon_id="ASSET_1")
+    assert "ASSET_1" in sym_pkt
+    assert "RELIANCE" not in sym_pkt
+    assert "GapZ=" in sym_pkt
+    assert "RVOL_ToD=" in sym_pkt
+
+
+def test_anti_ruin_and_wide_thesis_vol_parity_and_honest_sim():
+    assert anti_ruin_throttle(102000)["max_leverage"] == 5.0
+    assert anti_ruin_throttle(96000)["max_leverage"] == 3.0
+    assert anti_ruin_throttle(92000)["paper_only"] is True
+
+    # Test high-priced stock MARUTI/TRENT ~ ₹5000 with wide 2.2% thesis stop -> qty >= 4 allowed!
+    sz = size_vol_parity_v21(
+        entry_px=2500.0, sl_px=2445.0, gross_risk_inr=1050.0,
+        max_leverage=5.0, equity=100000.0, wide_thesis=True, direction="LONG", rem_atr_pct=4.5
+    )
+    assert sz["ok"] is True
+    assert sz["qty"] >= 16 and sz["qty"] % 2 == 0
+    assert sz["reward_to_friction"] >= 4.2
+
+    # Honest sim: enters on bar 0 OPEN (not signal close!), hits T1 then exits EOD 14:55 / 15:07
+    sig = {
+        "symbol": "TEST", "sector": "IT", "engine": "E1_ORB_DRIVE", "direction": "LONG",
+        "qty": 20, "entry_ref": 1000.0, "sl_px": 990.0, "t1_px": 1015.0,
+        "atr5m": 4.0, "q_score": 82.0, "prev_close_day": 995.0,
+    }
+    fut = [
+        _bar(585, 1001.0, 1006.0, 999.0, 1005.0),
+        _bar(590, 1005.0, 1016.0, 1004.0, 1015.5),  # T1 touched!
+        _bar(895, 1015.5, 1020.0, 1014.0, 1018.0),  # 14:55 trim
+        _bar(907, 1018.0, 1019.0, 1016.0, 1017.0),  # 15:07 flatten
+    ]
+    res = simulate_trade_honest(sig, fut, is_fno=True)
+    assert res["executed"] is True
+    assert res["fill_px"] > 1001.0  # Filled at bar 0 open + adverse tick!
+    assert "T1_HARVEST" in res["exit_reason"]
+    assert res["net_pnl"] > 0
+    assert res["mfe_r"] >= 1.5
+
+
+def test_audit_fixes_hwm_adx_gap_and_sl_before_eod():
+    # 1. HWM Drawdown Throttle scales cleanly above 1L equity (peak 150k -> -4% drops to 3x!)
+    assert anti_ruin_throttle(144000, peak_equity=150000)["max_leverage"] == 3.0
+    assert anti_ruin_throttle(140000, peak_equity=150000)["paper_only"] is True
+
+    # 2. Overnight gap doesn't distort compute_wilder_adx & 5d history scopes PDH to latest prior day
+    d1 = [_bar(555 + i * 5, 100, 101, 99, 100, d="2026-11-24") for i in range(20)]
+    d1[5]["h"] = 150.0  # Old day anomaly should NOT leak into PDH of 2026-11-26!
+    d2 = [_bar(555 + i * 5, 110, 111, 109, 110, d="2026-11-25") for i in range(20)]
+    d3 = [_bar(555 + i * 5, 120, 121, 119, 120, d="2026-11-26") for i in range(5)]
+    prim = compute_5m_primitives(d1 + d2 + d3, "2026-11-26", 110.0)
+    assert prim["pdh"] == 111.0  # Strictly yesterday (2026-11-25), ignoring 150.0 from 2026-11-24!
+
+    # 3. F&O band wall handles 10% -> 15% -> 18% -> 20% flex levels
+    assert detect_nse_band_wall(14.5, is_fno=True)["band_pct"] == 15.0
+    assert detect_nse_band_wall(17.6, is_fno=True)["band_pct"] == 18.0
+
+    # 4. Worst-case tie break: SL hit checked BEFORE EOD 15:07 flatten
+    sig = {
+        "symbol": "SLFIRST", "sector": "IT", "engine": "E1_ORB_DRIVE", "direction": "LONG",
+        "qty": 20, "entry_ref": 1000.0, "sl_px": 990.0, "t1_px": 1018.5,
+        "atr5m": 4.0, "q_score": 76.0, "prev_close_day": 995.0,
+    }
+    fut_sl_at_1507 = [
+        _bar(905, 1000.0, 1002.0, 998.0, 1000.5),
+        _bar(907, 1000.5, 1001.0, 988.0, 1001.0),
+    ]
+    r_sl = simulate_trade_honest(sig, fut_sl_at_1507)
+    assert "HARD_SL_HIT" in r_sl["exit_reason"]
+
+
+def test_step0_worked_zerodha_friction_exact_paisa():
+    res = ZerodhaMisFriction.calculate("LONG", 400, 1000.0, 1100.0, include_slippage=False, exit_legs=1)
+    assert res.buy_turnover == 400000.0
+    assert res.sell_turnover == 440000.0
+    assert res.brokerage == 40.0
+    assert res.stt == 110.0
+    assert res.txn_charges == 25.79
+    assert res.sebi_charges == 0.84
+    assert res.stamp_duty == 12.0
+    assert res.gst == 11.99
+    assert res.statutory == 200.62
+    assert res.slippage == 0.0
+    assert res.total == 200.62
+
+
+def test_step0_three_regime_2026_session_calendar():
+    r1 = get_session_timings("2026-07-31")
+    r2_start = get_session_timings("2026-08-03")
+    r2_end = get_session_timings("2026-12-04")
+    r3 = get_session_timings("2026-12-07")
+
+    assert r1["regime"] == 1 and r1["continuous_end"] == 1530 and r1["eod_flatten"] == 1520 and r1["eod_flatten_min"] == 920
+    assert r2_start["regime"] == 2 and r2_start["continuous_end"] == 1515 and r2_start["mis_sqoff"] == 1512
+    assert r2_end["regime"] == 2 and r2_end["eod_flatten"] == 1507 and r2_end["eod_audit"] == 1535
+    assert r3["regime"] == 3 and r3["continuous_end"] == 1530 and r3["mis_sqoff"] == 1525
+    assert r3["eod_flatten"] == 1520 and r3["eod_audit"] == 1546 and r3["fno_end"] == 1545
+
+
+def test_step0_edge_yang_zhang_and_sell_asymmetry():
+    # Synthetic bid-ask bounce + drift OHLC series (non-degenerate, non-flat midpoints)
+    opens, highs, lows, closes = [], [], [], []
+    mid = 1000.0
+    for i in range(25):
+        mid *= 1.0 + (0.002 if i % 2 == 0 else -0.001)
+        half = 1.5 + (i % 3) * 0.4
+        o = mid + (0.5 if i % 2 == 0 else -0.5)
+        c = mid + (-0.6 if i % 2 == 0 else 0.6)
+        h = max(o, c) + half
+        l = min(o, c) - half
+        opens.append(o)
+        highs.append(h)
+        lows.append(l)
+        closes.append(c)
+
+    s = edge_spread(opens, highs, lows, closes)
+    assert math.isfinite(s)
+    assert 0.0 <= s < 0.05
+    roll = edge_rolling(opens, highs, lows, closes, window=15)
+    assert len(roll) == 25 and math.isfinite(roll[-1]) and math.isnan(roll[0])
+
+    # Insufficient bars returns NaN safely; exec cost treats NaN EDGE as 0
+    assert math.isnan(edge_spread([100.0, 101.0], [102.0, 103.0], [99.0, 100.0], [101.0, 102.0]))
+
+    daily_bars = []
+    px = 1000.0
+    for i in range(22):
+        gap = 1.003 if i % 3 == 0 else 0.998
+        o = px * gap
+        c = o * (1.006 if i % 2 == 0 else 0.995)
+        daily_bars.append({"o": o, "h": max(o, c) * 1.005, "l": min(o, c) * 0.995, "c": c})
+        px = c
+    yz = yang_zhang_vol(daily_bars, window=20)
+    assert math.isfinite(yz) and 0.0 < yz < 0.10
+
+    c_buy = estimate_oneway_exec_cost(1000.0, s, yz, order_qty=1000, adv_shares=200000, side="BUY")
+    c_sell = estimate_oneway_exec_cost(1000.0, s, yz, order_qty=1000, adv_shares=200000, side="SELL")
+    assert c_sell["impact_rate"] == pytest.approx(1.2 * c_buy["impact_rate"])
+    assert c_sell["oneway_rate"] > c_buy["oneway_rate"]
+
+
+def test_step0_delise_limit_fill_strict_vs_touch():
+    # Exact touch refused under deterministic default (rng_draw=None -> 0.50 >= Rf=0.30)
+    bar_touch_buy = {"o": 1002.0, "h": 1003.0, "l": 1000.0, "c": 1002.0}
+    assert evaluate_delise_limit_fill("BUY", 1000.0, bar_touch_buy, tick=0.05)["filled"] is False
+
+    # Touch fill accepted when rng_draw < 0.30, applying 0.5*EDGE adverse bounce penalty
+    hit_touch = evaluate_delise_limit_fill("BUY", 1000.0, bar_touch_buy, tick=0.05, edge_s=0.002, rng_draw=0.10)
+    assert hit_touch["filled"] is True
+    assert hit_touch["fill_type"] == "EXACT_TOUCH"
+    assert hit_touch["fill_px"] == pytest.approx(1001.0)
+
+    # Strict trade-through (L <= limit - tick) fills cleanly without synthetic touch penalty
+    bar_through_buy = {"o": 1000.2, "h": 1003.0, "l": 999.95, "c": 1002.0}
+    hit_through = evaluate_delise_limit_fill("BUY", 1000.0, bar_through_buy, tick=0.05, edge_s=0.002)
+    assert hit_through["filled"] is True
+    assert hit_through["fill_type"] == "STRICT_TRADE_THROUGH"
+    assert hit_through["fill_px"] == 1000.0
+
+    # Symmetric SELL checks
+    bar_touch_sell = {"o": 998.0, "h": 1000.0, "l": 997.0, "c": 998.0}
+    sell_touch = evaluate_delise_limit_fill("SELL", 1000.0, bar_touch_sell, tick=0.05, edge_s=0.002, rng_draw=0.10)
+    assert sell_touch["filled"] is True and sell_touch["fill_px"] == pytest.approx(999.0)
+    bar_through_sell = {"o": 999.8, "h": 1000.05, "l": 997.0, "c": 998.0}
+    sell_through = evaluate_delise_limit_fill("SELL", 1000.0, bar_through_sell, tick=0.05, edge_s=0.002)
+    assert sell_through["filled"] is True and sell_through["fill_px"] == 1000.0
+
+
+def test_step0_shifted_timestamp_zero_lookahead():
+    sig = {"symbol": "RELIANCE", "direction": "LONG", "qty": 100, "sl_px": 990.0, "tgt_px": 1020.0}
+    base_future = [
+        _bar(605, 1002.0, 1004.0, 1000.0, 1003.0),  # t+1: signal enters at Open_{t+1}=1002.0
+        _bar(610, 1003.0, 1006.0, 1001.0, 1005.0),  # t+2
+        _bar(615, 1005.0, 1025.0, 1004.0, 1022.0),  # t+3 hits tgt
+    ]
+    mutated_future = [
+        _bar(605, 1002.0, 1004.0, 1000.0, 1003.0),  # identical t+1
+        _bar(610, 1003.0, 1099.0, 995.0, 1050.0),   # future bar t+2 wildly mutated
+        _bar(615, 1050.0, 1060.0, 1045.0, 1055.0),
+    ]
+    r1 = simulate_next_open_trade(sig, base_future, "2026-11-27", edge_s=0.0005, yz_vol=0.015, adv_shares=500000)
+    r2 = simulate_next_open_trade(sig, mutated_future, "2026-11-27", edge_s=0.0005, yz_vol=0.015, adv_shares=500000)
+    assert r1["traded"] is True and r2["traded"] is True
+    assert r1["entry_open"] == 1002.0
+    assert r1["entry_fill"] == r2["entry_fill"]  # zero lookahead from t+2..t+N into entry
+
+    # Review delay=1 strictly shifts entry execution to Open_{t+2}
+    r_delay = simulate_next_open_trade(sig, base_future, "2026-11-27", review_delay_bars=1)
+    assert r_delay["traded"] is True and r_delay["entry_open"] == 1003.0
+
+
+def test_step1_baselines_and_quant_factory_offline():
+    import json
+    from pathlib import Path
+    from intraday_core.baselines import evaluate_baseline_day, summarize_baseline_trades
+    from quant_factory import build_quant_daily_cache
+
+    # Build offline T-1 cache cleanly
+    out = build_quant_daily_cache(mode="premarket", offline=True, as_of_date="2026-11-26")
+    assert out["schema_version"] == "v22.0"
+    assert out["as_of_date"] == "2026-11-26"
+    assert len(out["stocks"]) >= 40
+    assert Path(r"<LOCAL_REPO_PATH>").exists()
+
+    # Verify B1_OR15_BREAKOUT uses Open_{t+1} after 09:15-09:30 range break
+    day_bars = [
+        _bar(555, 1000.0, 1004.0, 998.0, 1002.0, v=10000),
+        _bar(560, 1002.0, 1005.0, 999.0, 1003.0, v=10000),
+        _bar(565, 1003.0, 1006.0, 1000.0, 1004.0, v=10000),
+        _bar(570, 1004.5, 1012.0, 1004.0, 1010.0, v=18000),  # signal breaks 1006.0
+        _bar(575, 1011.0, 1035.0, 1009.0, 1032.0, v=15000),  # enters at Open=1011.0 and hits tgt
+        _bar(580, 1032.0, 1034.0, 1028.0, 1030.0, v=12000),
+        _bar(585, 1030.0, 1033.0, 1027.0, 1031.0, v=11000),
+        _bar(590, 1031.0, 1034.0, 1029.0, 1032.0, v=11000),
+    ]
+    prior_daily = [{"o": 990 + i, "h": 996 + i, "l": 985 + i, "c": 992 + i} for i in range(22)]
+    tr = evaluate_baseline_day(
+        "B1_OR15_BREAKOUT", "TCS", "2026-11-26", day_bars, prev_close=998.0,
+        prior_daily_bars=prior_daily, trailing_5m_for_edge=day_bars, adv_shares=500000.0,
+    )
+    assert tr is not None and tr["traded"] is True
+    assert tr["entry_open"] == 1011.0
+    summ = summarize_baseline_trades([tr], ["2026-11-25", "2026-11-26"], split_idx=1)
+    assert summ["oos"]["trades"] == 1
+
+
+

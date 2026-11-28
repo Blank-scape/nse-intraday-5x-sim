@@ -1,0 +1,8 @@
+.env
+*.pkl
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+scratch/
+*.log
