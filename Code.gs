@@ -2578,8 +2578,10 @@ function triggerGithubQuantFactory(mode) {
     muteHttpExceptions: true
   });
   const code = res.getResponseCode();
-  Logger.log("GH_DISPATCH [" + runMode + "] repo=" + repo + " HTTP " + code);
-  return { ok: code === 204 || code === 200, status: code, mode: runMode, repo: repo };
+  const bodyObj = safeJsonParse_(res.getContentText(), null);
+  const reason = (bodyObj && bodyObj.message) ? String(bodyObj.message) : (code === 204 ? "QUEUED" : String(res.getContentText() || ("HTTP_" + code)).slice(0, 140));
+  Logger.log("GH_DISPATCH [" + runMode + "] repo=" + repo + " HTTP " + code + " (" + reason + ")");
+  return { ok: code === 204 || code === 200, status: code, reason: reason, mode: runMode, repo: repo };
 }
 
 function writeCacheRowsToSheet_(ss, cache) {
@@ -2703,7 +2705,8 @@ function loadQuantCacheFromSheet_(ss) {
 function triggerGithubQuantEod1900() { return triggerGithubQuantFactory("eod"); }
 function triggerGithubQuantPremarketManual() {
   const res = triggerGithubQuantFactory("premarket");
-  try { SpreadsheetApp.getActiveSpreadsheet().toast("GH Dispatch: HTTP " + res.status, "Quant Factory", 5); } catch (e) {}
+  const msg = "GH Dispatch: HTTP " + res.status + (res.reason ? (" (" + res.reason + ")") : "");
+  try { SpreadsheetApp.getActiveSpreadsheet().toast(msg, "Quant Factory", 8); } catch (e) {}
   return res;
 }
 function fetchQuantDailyCacheManual() {
