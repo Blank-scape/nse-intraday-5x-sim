@@ -386,5 +386,30 @@ def test_step2_official_ranks_bns_jump_and_split_guard():
     assert bns["jump_detected"] is True and bns["z_bns"] > 2.326
 
 
+def test_step3_primary_nse_filings_and_bulk_25cr_parser():
+    from quant_factory import parse_bulk_deals_25cr, parse_nse_rss_items
+
+    sym_set = {"TCS", "TECHM", "RELIANCE", "LT"}
+    rss_xml = """<rss><channel>
+      <item><title>Tech Mahindra Limited - Ex-Date: 30-Nov-2026</title><description>PURPOSE:BONUS 1:1 | RECORD DATE:30-Nov-2026</description><pubDate>27-Nov-2026 06:11:55</pubDate></item>
+      <item><title>Larsen &amp; Toubro Limited</title><description>Bagging of mega EPC order contract worth Rs 2500 Cr</description><link>https://nsearchives.nseindia.com/corporate/xbrl/REG30.xml</link></item>
+      <item><title>Unknown Microcap Ltd</title><description>Routine compliance notice</description></item>
+    </channel></rss>"""
+    parsed = parse_nse_rss_items(rss_xml, "NSE_CA", sym_set)
+    assert len(parsed) == 2
+    assert parsed[0]["sym"] == "TECHM" and "BONUS" in parsed[0]["excerpt"]
+    assert parsed[1]["sym"] == "LT" and parsed[1]["link"].endswith(".xml")
+
+    bulk_csv = (
+        "Date,Symbol,Security Name,Client Name,Buy/Sell,Quantity Traded,Trade Price / Wght. Avg. Price,Remarks\n"
+        "27-NOV-2026,TCS,Tata Consultancy Services,FII FUND A,BUY,100000,3500.00,-\n"  # 35.0 Cr (>= 25 Cr)
+        "27-NOV-2026,RELIANCE,Reliance Industries,SMALL TRADER,SELL,50000,1300.00,-\n"  # 6.5 Cr (< 25 Cr)
+    )
+    deals = parse_bulk_deals_25cr(bulk_csv, sym_set, min_cr=25.0)
+    assert len(deals) == 1
+    assert deals[0]["sym"] == "TCS" and deals[0]["notional_cr"] == 35.0 and deals[0]["source"] == "NSE_BULK_25CR"
+
+
+
 
 

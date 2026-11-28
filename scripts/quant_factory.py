@@ -21,7 +21,9 @@ import io
 import json
 import math
 import pickle
+import re
 import sys
+import xml.etree.ElementTree as ET
 import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -58,10 +60,38 @@ UNIVERSE_SYMBOLS = [
 
 HEADERS_NSE = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "Accept": "application/json, text/csv, */*",
+    "Accept": "application/json, text/csv, application/xml, */*",
     "Accept-Language": "en-US,en;q=0.9",
     "Referer": "https://www.nseindia.com/companies-listing/corporate-filings-announcements",
 }
+
+COMPANY_ALIAS_TO_SYM = {
+    "TATA CONSULTANCY": "TCS", "INFOSYS": "INFY", "HCL TECHNOLOGIES": "HCLTECH", "TECH MAHINDRA": "TECHM",
+    "WIPRO": "WIPRO", "PERSISTENT SYSTEMS": "PERSISTENT", "COFORGE": "COFORGE",
+    "HDFC BANK": "HDFCBANK", "ICICI BANK": "ICICIBANK", "STATE BANK OF INDIA": "SBIN",
+    "AXIS BANK": "AXISBANK", "KOTAK MAHINDRA BANK": "KOTAKBANK", "INDUSIND BANK": "INDUSINDBK",
+    "BAJAJ FINANCE": "BAJFINANCE", "BAJAJ FINSERV": "BAJAJFINSV", "CHOLAMANDALAM": "CHOLAFIN",
+    "SHRIRAM FINANCE": "SHRIRAMFIN", "MARUTI SUZUKI": "MARUTI", "MAHINDRA & MAHINDRA": "M&M",
+    "MAHINDRA AND MAHINDRA": "M&M", "BAJAJ AUTO": "BAJAJ-AUTO", "EICHER MOTORS": "EICHERMOT",
+    "BHARAT FORGE": "BHARATFORG", "ASHOK LEYLAND": "ASHOKLEY", "SUN PHARMACEUTICAL": "SUNPHARMA",
+    "CIPLA": "CIPLA", "DR. REDDY": "DRREDDY", "DR REDDY": "DRREDDY", "DIVI'S LABORATORIES": "DIVISLAB",
+    "LUPIN": "LUPIN", "MAX HEALTHCARE": "MAXHEALTH", "AUROBINDO PHARMA": "AUROPHARMA",
+    "TATA STEEL": "TATASTEEL", "HINDALCO": "HINDALCO", "JSW STEEL": "JSWSTEEL",
+    "VEDANTA": "VEDL", "NATIONAL ALUMINIUM": "NATIONALUM", "JINDAL STEEL": "JINDALSTEL",
+    "RELIANCE INDUSTRIES": "RELIANCE", "OIL AND NATURAL GAS": "ONGC", "NTPC": "NTPC",
+    "POWER GRID": "POWERGRID", "COAL INDIA": "COALINDIA", "TATA POWER": "TATAPOWER",
+    "BHARAT PETROLEUM": "BPCL", "INDIAN OIL CORPORATION": "IOC", "GAIL (INDIA)": "GAIL",
+    "ITC LIMITED": "ITC", "HINDUSTAN UNILEVER": "HINDUNILVR", "TATA CONSUMER": "TATACONSUM",
+    "DABUR INDIA": "DABUR", "DLF LIMITED": "DLF", "GODREJ PROPERTIES": "GODREJPROP",
+    "MACROTECH DEVELOPERS": "LODHA", "TRENT LIMITED": "TRENT", "HINDUSTAN AERONAUTICS": "HAL",
+    "BHARAT ELECTRONICS": "BEL", "LARSEN & TOUBRO": "LT", "LARSEN AND TOUBRO": "LT",
+    "SIEMENS": "SIEMENS", "INTERGLOBE AVIATION": "INDIGO", "ASIAN PAINTS": "ASIANPAINT",
+}
+
+HIGH_SIGNAL_FILING_RX = re.compile(
+    r"(order|contract|acquisition|merger|bonus|split|dividend|result|financial|sebi|fda|usfda|block|pledge|penalty|resignation|guidance|capacity)",
+    re.I,
+)
 
 
 def build_nse_session(timeout: int = 15) -> requests.Session:
@@ -199,6 +229,169 @@ def fetch_preopen_fo(s: requests.Session) -> Dict[str, Dict[str, float]]:
     except Exception:
         pass
     return out
+
+
+def _match_symbol(title: str, desc: str, symbols_set: set[str]) -> Optional[str]:
+    blob = f"{title} {desc}".upper()
+    for company, sym in COMPANY_ALIAS_TO_SYM.items():
+        if company in blob and sym in symbols_set:
+            return sym
+    for sym in symbols_set:
+        if len(sym) >= 4 and re.search(rf"\b{re.escape(sym)}\b", blob):
+            return sym
+    return None
+
+
+def parse_nse_rss_items(xml_text: str, source_tag: str, symbols_set: set[str]) -> List[Dict[str, Any]]:
+    if not xml_text or "<item" not in xml_text:
+        return []
+    events: List[Dict[str, Any]] = []
+    try:
+        root = ET.fromstring(xml_text.encode("utf-8", errors="ignore"))
+    except Exception:
+        return []
+    for it in root.findall(".//item"):
+        title = (it.findtext("title") or "").strip()
+        desc = (it.findtext("description") or "").strip()
+        link = (it.findtext("link") or "").strip()
+        pub = (it.findtext("pubDate") or "").strip()
+        sym = _match_symbol(title, desc, symbols_set)
+        if not sym and not HIGH_SIGNAL_FILING_RX.search(f"{title} {desc}"):
+            continue
+        if not sym:
+            continue
+        events.append({
+            "sym": sym,
+            "source": source_tag,
+            "pub_ist": pub,
+            "notional_cr": 0.0,
+            "title": re.sub(r"\s+", " ", title)[:110],
+            "excerpt": re.sub(r"\s+", " ", desc)[:260],
+            "link": link if link.lower().endswith(".xml") else "",
+        })
+    return events
+
+
+def parse_bulk_deals_25cr(csv_text: str, symbols_set: set[str], min_cr: float = 25.0) -> List[Dict[str, Any]]:
+    if not csv_text or "Symbol" not in csv_text[:250]:
+        return []
+    out: List[Dict[str, Any]] = []
+    for row in csv.DictReader(io.StringIO(csv_text)):
+        sym = str(row.get("Symbol", row.get("SYMBOL", ""))).strip().upper()
+        if not sym:
+            continue
+        try:
+            qty = float(str(row.get("Quantity Traded", "0")).replace(",", "").strip() or 0)
+            px = float(str(row.get("Trade Price / Wght. Avg. Price", "0")).replace(",", "").strip() or 0)
+        except Exception:
+            continue
+        notional_cr = (qty * px) / 1e7
+        if notional_cr < min_cr:
+            continue
+        if symbols_set and sym not in symbols_set and notional_cr < 100.0:
+            continue
+        side = str(row.get("Buy/Sell", "")).strip().upper()
+        client = str(row.get("Client Name", "")).strip()[:60]
+        out.append({
+            "sym": sym,
+            "source": "NSE_BULK_25CR",
+            "pub_ist": str(row.get("Date", "")).strip(),
+            "notional_cr": round(notional_cr, 2),
+            "title": f"{sym} {side} Rs{notional_cr:.1f}Cr Bulk Deal ({client})",
+            "excerpt": f"Qty={int(qty)} @ Rs{px:.2f} | Client={client}",
+            "link": "",
+        })
+    out.sort(key=lambda e: -e["notional_cr"])
+    return out
+
+
+def fetch_xbrl_excerpt(s: requests.Session, url: str, max_chars: int = 500) -> str:
+    if not url or not url.lower().endswith(".xml"):
+        return ""
+    try:
+        r = s.get(url, timeout=8)
+        if r.status_code != 200 or len(r.text) < 50:
+            return ""
+        root = ET.fromstring(r.text.encode("utf-8", errors="ignore"))
+        chunks: List[str] = []
+        for el in root.iter():
+            txt = (el.text or "").strip()
+            if txt and len(txt) > 8 and not txt.startswith("http"):
+                chunks.append(txt)
+            if sum(len(c) for c in chunks) >= max_chars:
+                break
+        return re.sub(r"\s+", " ", " | ".join(chunks))[:max_chars]
+    except Exception:
+        return ""
+
+
+def harvest_primary_filings(s: requests.Session, symbols: List[str], limit: int = 20) -> List[Dict[str, Any]]:
+    sym_set = {sym.upper() for sym in symbols}
+    events: List[Dict[str, Any]] = []
+    rss_feeds = [
+        ("NSE_ANN", "https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml"),
+        ("NSE_CA", "https://nsearchives.nseindia.com/content/RSS/Corporate_action.xml"),
+        ("NSE_BM", "https://nsearchives.nseindia.com/content/RSS/Board_Meetings.xml"),
+        ("NSE_FR", "https://nsearchives.nseindia.com/content/RSS/Financial_Results.xml"),
+    ]
+    for tag, url in rss_feeds:
+        try:
+            r = s.get(url, timeout=12)
+            if r.status_code == 200:
+                events.extend(parse_nse_rss_items(r.text, tag, sym_set))
+        except Exception:
+            continue
+
+    try:
+        r_if = s.get("https://www.nseindia.com/api/integrated-filing-results?index=equities", timeout=12)
+        if r_if.status_code == 200:
+            d = r_if.json()
+            rows = d if isinstance(d, list) else d.get("data", [])
+            for item in rows[:60]:
+                if not isinstance(item, dict):
+                    continue
+                sym = str(item.get("symbol", "")).strip().upper()
+                if sym in sym_set:
+                    events.append({
+                        "sym": sym,
+                        "source": "NSE_INT_FILING",
+                        "pub_ist": str(item.get("broadcast_Date", item.get("bm_date", ""))),
+                        "notional_cr": 0.0,
+                        "title": f"{sym} Integrated Filing ({str(item.get('quarter_Ended', item.get('period', '')))})",
+                        "excerpt": re.sub(r"\s+", " ", str(item.get("audited_unAudited", "")) + " " + str(item.get("consolidated", "")))[:200],
+                        "link": "",
+                    })
+    except Exception:
+        pass
+
+    try:
+        r_bk = s.get("https://nsearchives.nseindia.com/content/equities/bulk.csv", timeout=12)
+        if r_bk.status_code == 200:
+            events.extend(parse_bulk_deals_25cr(r_bk.text, sym_set))
+    except Exception:
+        pass
+
+    # Enrich top XBRL links on high-signal announcement matches cleanly
+    xbrl_fetches = 0
+    for ev in events:
+        if ev.get("link") and xbrl_fetches < 6 and HIGH_SIGNAL_FILING_RX.search(ev["title"] + " " + ev["excerpt"]):
+            ex = fetch_xbrl_excerpt(s, ev["link"])
+            if ex:
+                ev["excerpt"] = ex
+            xbrl_fetches += 1
+        ev.pop("link", None)
+
+    seen = set()
+    deduped: List[Dict[str, Any]] = []
+    for ev in events:
+        k = (ev["sym"], ev["source"], ev["title"][:60].lower())
+        if k in seen:
+            continue
+        seen.add(k)
+        deduped.append(ev)
+        if len(deduped) >= limit:
+            break
+    return deduped
 
 
 def load_daily_and_5m_history(
@@ -350,6 +543,7 @@ def build_quant_daily_cache(
     fo_ban: List[str] = []
     pledge_map: Dict[str, float] = {}
     preopen_map: Dict[str, Dict[str, float]] = {}
+    catalyst_events: List[Dict[str, Any]] = []
     bhav_date: Optional[str] = None
     bhav_today: Dict[str, Dict[str, float]] = {}
 
@@ -359,6 +553,7 @@ def build_quant_daily_cache(
         isin_map = fetch_latest_udiff_isin(sess, now_ist)
         fo_ban = fetch_fo_ban(sess)
         pledge_map = fetch_pledge_map(sess)
+        catalyst_events = harvest_primary_filings(sess, UNIVERSE_SYMBOLS, limit=20)
         if mode == "preopen":
             preopen_map = fetch_preopen_fo(sess)
         if bhav_date and bhav_today:
@@ -479,6 +674,7 @@ def build_quant_daily_cache(
         "generated_ist": now_ist.strftime("%Y-%m-%d %H:%M:%S"),
         "mode": mode,
         "fo_ban": fo_ban,
+        "catalyst_events": catalyst_events,
         "model_params": {
             "l2_logistic": model_params,
             "beta_calibration": {"a": 1.0, "b": 0.0, "c": 1.0, "status": "SHADOW_WARMUP"},

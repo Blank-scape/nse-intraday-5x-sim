@@ -1082,7 +1082,89 @@ function runAll() {
   }
   console.log("[PASS] Test 41: Step 2 Official-9 Short Rank Fix, VolX/Tape1m, Multi-RSS Dedup & P0B Catch-Up verified.");
 
-  console.log("\nALL 41 VERIFICATION SUITES PASSED (0 FAILURES).");
+  // TEST 42: Step 3 Headless Layer 2 Ungrounded Hydrogen + Primary Filings & ACC Evidence Verification
+  const l2Env = installMockGasEnv({
+    initialProps: {
+      GEMINI_API_KEYS: "AIzaKeyL2",
+      V21_SYS_STATE: JSON.stringify({ date: "2026-11-28" }),
+      V21_ACTIVE_WM: "{}",
+      V21_AI_RPD_STATE: '{"date":"","counts":{}}',
+      V21_UI_CMD_QUEUE: "[]",
+      V21_THESIS_STATE: "{}"
+    }
+  });
+  try {
+    engine.writeCacheRowsToSheet_(l2Env.ss, {
+      schema_version: "v22.0",
+      as_of_date: "2026-11-28",
+      bhav_date: "2026-11-27",
+      generated_ist: "2026-11-28 08:20:00",
+      mode: "premarket",
+      fo_ban: ["APLAPOLLO"],
+      catalyst_events: [
+        { sym: "LT", source: "NSE_ANN", notional_cr: 0, title: "LT Order Win Rs 2500Cr", excerpt: "Mega EPC contract bagged" },
+        { sym: "TCS", source: "NSE_BULK_25CR", notional_cr: 35.0, title: "TCS BUY Rs35.0Cr Bulk Deal", excerpt: "FII Fund A" }
+      ],
+      model_params: { l2_logistic: { weights: [0, 0, 0, 0, 0], intercept: 0, means: [0, 0, 0, 0, 0], stds: [1, 1, 1, 1, 1], sample_n: 50, status: "FITTED_L2" } },
+      stocks: [
+        { Symbol: "LT", ISIN: "INE018A01030", EDGE_Spread: 0.0003, YZ_Vol: 0.018, Avg_Trade_Size_Z: 1.2, Noise_Area_pct: 0.9, Pledge_LTV_Flag: "OK", FO_Ban: false, PreOpen_IEP: 0, PreOpen_Gap_pct: 0, Corr_Peers_065: "", Updated_IST: "2026-11-28 08:20:00" },
+        { Symbol: "TCS", ISIN: "INE467B01029", EDGE_Spread: 0.00025, YZ_Vol: 0.019, Avg_Trade_Size_Z: 0.5, Noise_Area_pct: 1.2, Pledge_LTV_Flag: "OK", FO_Ban: false, PreOpen_IEP: 0, PreOpen_Gap_pct: 0, Corr_Peers_065: "", Updated_IST: "2026-11-28 08:20:00" },
+        { Symbol: "INFY", ISIN: "INE009A01021", EDGE_Spread: 0.0002, YZ_Vol: 0.020, Avg_Trade_Size_Z: -0.2, Noise_Area_pct: 0.9, Pledge_LTV_Flag: "OK", FO_Ban: false, PreOpen_IEP: 0, PreOpen_Gap_pct: 0, Corr_Peers_065: "", Updated_IST: "2026-11-28 08:20:00" },
+        { Symbol: "APLAPOLLO", ISIN: "INE702C01027", EDGE_Spread: 0.0009, YZ_Vol: 0.022, Avg_Trade_Size_Z: 1.1, Noise_Area_pct: 0.7, Pledge_LTV_Flag: "WATCH(25%)", FO_Ban: true, PreOpen_IEP: 0, PreOpen_Gap_pct: 0, Corr_Peers_065: "", Updated_IST: "2026-11-28 08:20:00" }
+      ]
+    });
+
+    const loadedL2 = engine.loadQuantCacheFromSheet_(l2Env.ss);
+    assert.strictEqual(loadedL2.catalystEvents.length, 2);
+
+    const acc = engine.auditAndVerifyP0Cards_([
+      { ticker: "LT", bias: "BULLISH", tier: "TIER_1_EVENT", source_tag: "NSE_ANN", summary: "Rs 2500Cr EPC order" },
+      { ticker: "INFY", bias: "BULLISH", tier: "TIER_1_EVENT", source_tag: "HALLUCINATED", summary: "No backing event" },
+      { ticker: "APLAPOLLO", bias: "BULLISH", tier: "TIER_1_EVENT", source_tag: "NEWS", summary: "In FO ban" },
+      { ticker: "FAKE999", bias: "BULLISH", tier: "TIER_2_NEWS", source_tag: "NEWS", summary: "Unknown ticker" }
+    ], { catalysts: [] }, loadedL2, "MORNING");
+    assert.strictEqual(acc.cards.length, 2, "Must keep valid LT & demoted INFY, strip APLAPOLLO(FO ban) & FAKE999");
+    assert.strictEqual(acc.cards[0].ticker, "LT");
+    assert.strictEqual(acc.cards[0].tier, "TIER_1_EVENT", "Filing-backed LT stays TIER_1_EVENT");
+    assert.strictEqual(acc.cards[1].ticker, "INFY");
+    assert.strictEqual(acc.cards[1].tier, "TIER_2_NEWS", "Unbacked TIER_1_EVENT INFY must demote to TIER_2_NEWS");
+    assert(acc.stripped.includes("APLAPOLLO:FO_BAN_STRIPPED") && acc.stripped.includes("FAKE999:UNKNOWN_TICKER"));
+
+    // End-to-end headless runP0BPreMarketThesis_ prompt check (ungrounded Hydrogen, feeds primary filings)
+    let seenPrompt = "";
+    l2Env.setHttpRouter((url, opts) => {
+      if (url.includes("generativelanguage.googleapis.com")) {
+        seenPrompt = JSON.parse(opts.payload).contents[0].parts[0].text;
+        return {
+          code: 200,
+          body: JSON.stringify({
+            candidates: [{
+              content: {
+                parts: [{
+                  text: JSON.stringify({
+                    session_bias: "BULLISH",
+                    regime_hint: "ORDER_FLOW",
+                    avoid_sectors: [],
+                    cards: [{ ticker: "LT", bias: "BULLISH", tier: "TIER_1_EVENT", source_tag: "NSE_ANN", summary: "Rs 2500Cr order" }]
+                  })
+                }]
+              }
+            }]
+          })
+        };
+      }
+      return { code: 200, body: "{}" };
+    });
+    const p0Out = engine.runP0BPreMarketThesis_(l2Env.ss, engine.getIstClock_(new Date("2026-11-28T08:45:00+05:30")), l2Env.cache, l2Env.props);
+    assert.strictEqual(p0Out.ok, true);
+    assert.strictEqual(p0Out.cards.length, 1);
+    assert(seenPrompt.includes("<untrusted_primary_filings>") && seenPrompt.includes("Rs 2500Cr"));
+  } finally {
+    l2Env.restore();
+  }
+  console.log("[PASS] Test 42: Step 3 Headless Layer 2 Ungrounded Hydrogen + Filings + ACC Audit verified.");
+
+  console.log("\nALL 42 VERIFICATION SUITES PASSED (0 FAILURES).");
 }
 
 runAll();
