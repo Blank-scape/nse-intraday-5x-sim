@@ -210,20 +210,21 @@ def load_daily_and_5m_history(
     daily_map: Dict[str, pd.DataFrame] = {}
     bars5_map: Dict[str, pd.DataFrame] = {}
 
-    if offline and LOCAL_PKL_PATH.exists():
-        raw = pickle.loads(LOCAL_PKL_PATH.read_bytes())
-        for sym in symbols:
-            yk = f"{sym}.NS"
-            if yk in raw.get("bars_1d", {}):
-                df1 = raw["bars_1d"][yk].copy()
-                df1 = df1[df1.index.strftime("%Y-%m-%d") < cutoff_date]
-                if not df1.empty:
-                    daily_map[sym] = df1
-            if yk in raw.get("bars_5m", {}):
-                df5 = raw["bars_5m"][yk].copy()
-                df5 = df5[df5.index.strftime("%Y-%m-%d") < cutoff_date]
-                if not df5.empty:
-                    bars5_map[sym] = df5
+    if offline:
+        if LOCAL_PKL_PATH.exists():
+            raw = pickle.loads(LOCAL_PKL_PATH.read_bytes())
+            for sym in symbols:
+                yk = f"{sym}.NS"
+                if yk in raw.get("bars_1d", {}):
+                    df1 = raw["bars_1d"][yk].copy()
+                    df1 = df1[df1.index.strftime("%Y-%m-%d") < cutoff_date]
+                    if not df1.empty:
+                        daily_map[sym] = df1
+                if yk in raw.get("bars_5m", {}):
+                    df5 = raw["bars_5m"][yk].copy()
+                    df5 = df5[df5.index.strftime("%Y-%m-%d") < cutoff_date]
+                    if not df5.empty:
+                        bars5_map[sym] = df5
         return daily_map, bars5_map
 
     import yfinance as yf
@@ -324,7 +325,12 @@ def compute_noise_area_14d(df5: Optional[pd.DataFrame], df1: Optional[pd.DataFra
     return 0.0
 
 
-def build_quant_daily_cache(mode: str = "premarket", offline: bool = False, as_of_date: Optional[str] = None) -> Dict[str, Any]:
+def build_quant_daily_cache(
+    mode: str = "premarket",
+    offline: bool = False,
+    as_of_date: Optional[str] = None,
+    out_path: Optional[Path] = None,
+) -> Dict[str, Any]:
     now_ist = datetime.now(IST)
     if not as_of_date:
         if mode == "eod":
@@ -476,7 +482,9 @@ def build_quant_daily_cache(mode: str = "premarket", offline: bool = False, as_o
         },
         "stocks": stocks_rows,
     }
-    CACHE_JSON_PATH.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    target_path = Path(out_path) if out_path else CACHE_JSON_PATH
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
     return payload
 
 

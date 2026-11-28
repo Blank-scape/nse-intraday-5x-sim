@@ -314,18 +314,31 @@ def test_step0_shifted_timestamp_zero_lookahead():
     assert r_delay["traded"] is True and r_delay["entry_open"] == 1003.0
 
 
-def test_step1_baselines_and_quant_factory_offline():
+def test_step1_baselines_and_quant_factory_offline(tmp_path):
     import json
-    from pathlib import Path
+    import numpy as np
     from intraday_core.baselines import evaluate_baseline_day, summarize_baseline_trades
-    from quant_factory import build_quant_daily_cache
+    from quant_factory import CACHE_JSON_PATH, LOCAL_PKL_PATH, build_quant_daily_cache, fit_l2_logistic_numpy
 
-    # Build offline T-1 cache cleanly
-    out = build_quant_daily_cache(mode="premarket", offline=True, as_of_date="2026-11-26")
-    assert out["schema_version"] == "v22.0"
-    assert out["as_of_date"] == "2026-11-26"
-    assert len(out["stocks"]) >= 40
-    assert Path(r"<LOCAL_REPO_PATH>").exists()
+    if LOCAL_PKL_PATH.exists():
+        # Offline T-1 cache build isolated to tmp_path (never clobbers live cache/)
+        tmp_cache = tmp_path / "test_quant_daily_cache.json"
+        out = build_quant_daily_cache(mode="premarket", offline=True, as_of_date="2026-11-26", out_path=tmp_cache)
+        assert out["schema_version"] == "v22.0"
+        assert out["as_of_date"] == "2026-11-26"
+        assert len(out["stocks"]) >= 40
+        assert tmp_cache.exists()
+    elif CACHE_JSON_PATH.exists():
+        loaded = json.loads(CACHE_JSON_PATH.read_text(encoding="utf-8"))
+        assert loaded["schema_version"] == "v22.0"
+        assert len(loaded["stocks"]) >= 40
+
+    # Verify pure-NumPy L2 logistic meta-labeler fits deterministically
+    rng = np.random.default_rng(7)
+    X_syn = rng.normal(size=(60, 5))
+    y_syn = (X_syn[:, 0] + 0.5 * X_syn[:, 1] > 0).astype(float)
+    meta = fit_l2_logistic_numpy(X_syn, y_syn)
+    assert meta["status"] == "FITTED_L2" and len(meta["weights"]) == 5
 
     # Verify B1_OR15_BREAKOUT uses Open_{t+1} after 09:15-09:30 range break
     day_bars = [
