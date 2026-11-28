@@ -28,13 +28,14 @@ def extract_5_meta_features(
     edge_bps: float,
     ats_z: float,
     idx_rel_ret_pct: float,
+    idx_rel_scale: float = 0.85,
 ) -> List[float]:
     """Canonical 5-feature vector matching Quant_Daily_Cache & Apps Script inference."""
     rv = max(0.2, min(8.0, float(rvol_tod)))
     yz = max(0.2, min(10.0, float(yz_vol_pct)))
     ed = max(0.0, min(80.0, float(edge_bps)))
     az = max(-4.0, min(4.0, float(ats_z)))
-    rel = max(-6.0, min(6.0, float(idx_rel_ret_pct))) * 0.85  # zero-mean shrinkage (0.85x)
+    rel = max(-6.0, min(6.0, float(idx_rel_ret_pct))) * float(idx_rel_scale)  # zero-mean shrinkage (0.85x)
     return [rv, yz, ed, az, rel]
 
 

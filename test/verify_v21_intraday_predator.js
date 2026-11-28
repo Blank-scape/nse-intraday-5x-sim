@@ -621,7 +621,7 @@ function runAll() {
   console.log("[PASS] Test 34: Null barRngAtr & non-numeric p_fail sanitization verified.");
 
   // 35. [v21.3.1 Hotfixes] Stale p0State.date guard, P3 on UPDATE_TRAIL w/ >30 ledger rows, P3 real Exit_Qty + -299 boundary, Valid_Till_IST cutoff
-  assert.strictEqual(engine.ENGINE_VERSION, "v21.3.1-QUANTUM-APEX");
+  assert.strictEqual(engine.ENGINE_VERSION, "v22.0-QUANTUM-APEX");
   // (a) Stale yesterday p0State ignored -> no -10 avoid_sectors penalty and no 0.75x eu_spillover_risk scaling
   const freshP0Sig = engine.evaluatePlaybooksV21_(
     "INFY", e1Bars, 995, { dateStr: "2026-11-26", hhmm: 945, totalMinutes: 585 },
@@ -1242,7 +1242,76 @@ function runAll() {
   }
   console.log("[PASS] Test 44: Step 5 Scorecard 100/200 Graduation Gates & Dec 4 -> Dec 7 Regime-3 Switch verified.");
 
-  console.log("\nALL 44 VERIFICATION SUITES PASSED (0 FAILURES).");
+  // TEST 45: v22.0 Quant, FrameCheck, Playbook A/B Split, Dynamic EDGE/YZ Slippage & Murphy Calibration
+  const v22Env = installMockGasEnv({
+    initialProps: {
+      GEMINI_API_KEYS: "AIzaKeyV22Test",
+      V22_TELEGRAM_CFG: '{"botToken":"123:abc","chatId":"999"}',
+      V21_SYS_STATE: JSON.stringify({ date: "2026-11-28" }),
+      V21_ACTIVE_WM: "{}",
+      V21_AI_RPD_STATE: '{"date":"","counts":{}}',
+      V21_UI_CMD_QUEUE: "[]",
+      V21_THESIS_STATE: "{}"
+    }
+  });
+  try {
+    // (a) pruneLegacyScriptProperties preserves V22_TELEGRAM_CFG
+    engine.pruneLegacyScriptProperties();
+    assert.strictEqual(v22Env.props.getProperty("V22_TELEGRAM_CFG"), '{"botToken":"123:abc","chatId":"999"}');
+
+    // (b) Dynamic EDGE + YZ 1.2x sell-asymmetric impact & zero-double-count BE
+    const qDyn = { edgeSpread: 0.0006, yzVol: 0.02, advInr: 1e8, pledgeLtvFlag: "HIGH_STRESS(30%/DD-28%)", mwplPct: 50, sector: "IT" };
+    const buySlip = engine.computeDynamicExecCostPct_(qDyn, 100000, "BUY", 1000);
+    const sellSlip = engine.computeDynamicExecCostPct_(qDyn, 100000, "SELL", 1000);
+    assert(sellSlip > buySlip && Math.abs(sellSlip / buySlip - 1.2) < 0.02, `Sell slip must be 1.2x buy slip, got ${sellSlip}/${buySlip}`);
+    const netBeLong = engine.computeRoundTripNetBeSl_(1000, 20, "LONG", qDyn);
+    assert(netBeLong > 1000.5 && netBeLong < 1010, `Round-trip net BE SL must cover friction+slippage, got ${netBeLong}`);
+
+    // (c) FrameCheck strict substring verification & Pledge LTV Long Veto
+    const corpus = engine.buildEvidenceCorpus_(
+      { catalysts: [{ symbol: "LT", headline: "LT bags Rs 2500Cr EPC order from NTPC" }] },
+      { catalystEvents: [] }
+    );
+    assert.strictEqual(engine.verifyFrameCheckQuote_("Rs 2500Cr EPC order from NTPC", corpus), true);
+    assert.strictEqual(engine.verifyFrameCheckQuote_("fabricated 9000Cr order", corpus), false);
+
+    // (d) Pledge LTV HIGH_STRESS vetoes LONG in evaluatePlaybooksV21_
+    const pledgeVetoSig = engine.evaluatePlaybooksV21_(
+      "INFY", e1Bars, 995, { dateStr: "2026-11-26", hhmm: 945, totalMinutes: 585 },
+      { mDomestic: 0.7, mExternal: 0.2, longMult: 1, shortMult: 0.65, euOpenMin: 810, nqPct: 0.9, brentPct: 0 },
+      secRes, { regime: "TREND_FULL", grossRisk: 1050, longAllowed: true, shortAllowed: true, niftyChgPct: 0.55 },
+      { maxLeverage: 5, riskMult: 1, equity: 100000 }, 3.8, null, null, "NONE",
+      { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, qStock: qDyn },
+      { directionBias: "TWO_WAY_LONG_SHORT" }
+    );
+    assert.strictEqual(pledgeVetoSig, null, "HIGH_STRESS Pledge_LTV_Flag must veto LONG entries");
+
+    // (e) Playbook A (PB_A_CATALYST) skips 1.85R T1 chop vs Playbook B 65m MFE time-stop
+    const tkPbA = { direction: "LONG", playbook: "E1_SCALPER_FLUSH_DIP", entryTrigger: 1000, entryPrice: 1000, stopLoss: 990, target1: 1018.5, qty: 20, status: "ACTIVE_LIVE", exitState: "BREATHE" };
+    const wmPbA = { initSl: 990, peakFav: 1020, playbookClass: "PB_A_CATALYST", filledSec: 1000, slUpdatedSec: 1000 };
+    const pbARes = engine.evaluateApexExitStep_(tkPbA, 1020, [], null, 2.0, 1005, 2.0, { dateStr: "2026-11-26", hhmm: 1100, epochSec: 5000 }, wmPbA, null);
+    assert.notStrictEqual(pbARes.action, "BOOK_HALF", "Playbook A catalyst runner must NOT chop at 1.85R T1");
+
+    const tkPbB = { direction: "LONG", playbook: "E1_ORB_DRIVE", entryTrigger: 1000, entryPrice: 1000, stopLoss: 990, target1: 1018.5, qty: 20, status: "ACTIVE_LIVE", exitState: "BREATHE" };
+    const wmPbB = { initSl: 990, peakFav: 1002, playbookClass: "PB_B_TECH", filledSec: 1000, slUpdatedSec: 1000 };
+    const pbBTimeStop = engine.evaluateApexExitStep_(tkPbB, 1001, [], null, 2.0, 1000, 0.1, { dateStr: "2026-11-26", hhmm: 1100, epochSec: 1000 + 66 * 60 }, wmPbB, null);
+    assert.strictEqual(pbBTimeStop.reason, "MFE_TIME_STOP_65M", "Playbook B stalling <0.5R after 65m must trigger MFE_TIME_STOP_65M");
+
+    // (f) Murphy Brier & Spiegelhalter Z + 16-col Quant_Daily_Cache + 25-col AI_Veto_Audit_Log
+    const murphy = engine.computeMurphyBrierAndSpiegelhalter_([
+      { p: 0.8, y: 1 }, { p: 0.8, y: 1 }, { p: 0.2, y: 0 }, { p: 0.2, y: 0 }
+    ]);
+    assert(murphy.brier < 0.05 && murphy.resolution > 0.05 && Math.abs(murphy.spiegelhalterZ) < 2.0);
+    engine.ensureVetoLogV22Headers_(v22Env.ss);
+    const vHdr = v22Env.ss.getSheetByName("AI_Veto_Audit_Log").getRange(1, 1, 1, 25).getValues()[0];
+    assert.strictEqual(vHdr[21], "Surety_Pct");
+    assert.strictEqual(vHdr[24], "Shadow_Meta_Tag");
+  } finally {
+    v22Env.restore();
+  }
+  console.log("[PASS] Test 45: v22.0 Quant, FrameCheck, Playbook A/B Split, Dynamic Slippage & Murphy Calibration verified.");
+
+  console.log("\nALL 45 VERIFICATION SUITES PASSED (0 FAILURES).");
 }
 
 runAll();

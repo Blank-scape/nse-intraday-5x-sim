@@ -669,6 +669,7 @@ def build_quant_daily_cache(
             meta_y.append(r_target)
             agaci_obs.append(round(r_norm, 3))
 
+        adv_inr_val = float((df1["Close"].tail(20) * df1["Volume"].tail(20)).mean()) if ("Volume" in df1.columns and len(df1) >= 20) else 5e8
         stocks_rows.append({
             "Symbol": sym,
             "ISIN": isin_map.get(sym, ""),
@@ -681,6 +682,10 @@ def build_quant_daily_cache(
             "PreOpen_IEP": float(pre.get("iep", 0.0)),
             "PreOpen_Gap_pct": float(pre.get("gap_pct", round(prev_ret * 0.0, 3))),
             "Corr_Peers_065": ",".join(corr_peers.get(sym, [])),
+            "Sector": str(pre.get("sector", "GENERAL")),
+            "MWPL_Pct": float(pre.get("mwpl_pct", 0.0)),
+            "ADV_INR": round(adv_inr_val, 2),
+            "PreOpen_Basis_Shock_bps": float(pre.get("basis_shock_bps", 0.0)),
             "Updated_IST": now_ist.strftime("%Y-%m-%d %H:%M:%S"),
         })
 
@@ -695,6 +700,7 @@ def build_quant_daily_cache(
         agaci_tracker.update(val_r, center=center_r)
     agaci_summary = agaci_tracker.summary()
     agaci_summary["center_r"] = center_r
+    base_rate_val = round(float(np.mean(y_vec)), 4) if len(y_vec) > 0 else 0.5
 
     payload = {
         "schema_version": "v22.0",
@@ -708,6 +714,9 @@ def build_quant_daily_cache(
             "l2_logistic": model_params,
             "beta_calibration": beta_params,
             "agaci": agaci_summary,
+            "idx_rel_scale": 0.85,
+            "base_rate": base_rate_val,
+            "base_shrink": 0.20,
         },
         "stocks": stocks_rows,
     }

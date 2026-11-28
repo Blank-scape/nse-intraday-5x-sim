@@ -49,7 +49,8 @@ const TAB_SCHEMAS = Object.freeze({
       "Cand_Hash", "Q_Score", "Regime_Mode", "AI_Decision", "Veto_Flags",
       "P_Fail", "Model_Used", "Latency_Ms", "Signal_Px", "Fill_Px_Post_AI",
       "Det_SL", "Det_Target", "Actual_Net_PnL_INR", "CF_Full_Net_PnL_INR",
-      "Delta_PnL_vs_CF", "MFE_MAE_R"
+      "Delta_PnL_vs_CF", "MFE_MAE_R", "Surety_Pct", "Calibrated_Prob",
+      "Bucket", "Shadow_Meta_Tag"
     ]
   },
   Daily_Session_Journal: {
@@ -72,7 +73,8 @@ const TAB_SCHEMAS = Object.freeze({
     required: [
       "Symbol", "ISIN", "EDGE_Spread", "YZ_Vol", "Avg_Trade_Size_Z",
       "Noise_Area_pct", "Pledge_LTV_Flag", "FO_Ban", "PreOpen_IEP",
-      "PreOpen_Gap_pct", "Corr_Peers_065", "Updated_IST"
+      "PreOpen_Gap_pct", "Corr_Peers_065", "Sector", "MWPL_Pct",
+      "ADV_INR", "PreOpen_Basis_Shock_bps", "Updated_IST"
     ]
   }
 });

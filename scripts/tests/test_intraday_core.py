@@ -328,6 +328,11 @@ def test_step1_baselines_and_quant_factory_offline(tmp_path):
         assert out["schema_version"] == "v22.0"
         assert out["as_of_date"] == "2026-11-26"
         assert len(out["stocks"]) >= 40
+        assert out["model_params"]["idx_rel_scale"] == 0.85
+        assert out["model_params"]["base_shrink"] == 0.20
+        sample_row = out["stocks"][0]
+        for col_name in ("Sector", "MWPL_Pct", "ADV_INR", "PreOpen_Basis_Shock_bps"):
+            assert col_name in sample_row
         assert tmp_cache.exists()
     elif CACHE_JSON_PATH.exists():
         loaded = json.loads(CACHE_JSON_PATH.read_text(encoding="utf-8"))
