@@ -31,7 +31,7 @@ jobs:
           cache: "pip"
 
       - name: Install dependencies
-        run: pip install --no-cache-dir numpy pandas scipy yfinance requests
+        run: pip install --no-cache-dir -r requirements.txt
 
       - name: Run Layer 1 Quant Factory
         run: python scripts/quant_factory.py --mode "${{ github.event.inputs.mode }}"
