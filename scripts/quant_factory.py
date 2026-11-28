@@ -99,6 +99,10 @@ HIGH_SIGNAL_FILING_RX = re.compile(
     r"(order|contract|acquisition|merger|bonus|split|dividend|result|financial|sebi|fda|usfda|block|pledge|penalty|resignation|guidance|capacity)",
     re.I,
 )
+NOISE_FILING_RX = re.compile(
+    r"(mutual fund|interval fund|declaration of nav|idcw|exchange traded fund|\betf\b|\bfmp\b|scheme information|nfo)",
+    re.I,
+)
 
 
 def build_nse_session(timeout: int = 15) -> requests.Session:
@@ -239,7 +243,10 @@ def fetch_preopen_fo(s: requests.Session) -> Dict[str, Dict[str, float]]:
 
 
 def _match_symbol(title: str, desc: str, symbols_set: set[str]) -> Optional[str]:
-    blob = f"{title} {desc}".upper()
+    raw_blob = f"{title} {desc}"
+    if NOISE_FILING_RX.search(raw_blob):
+        return None
+    blob = raw_blob.upper()
     for company, sym in COMPANY_ALIAS_TO_SYM.items():
         if company in blob and sym in symbols_set:
             return sym

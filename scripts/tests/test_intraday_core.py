@@ -458,6 +458,31 @@ def test_step4_meta_l2_beta_calibration_and_agaci():
     assert tracker.summary()["status"] == "AGACI_ACTIVE"
 
 
+def test_step5_noise_filing_filter_and_dec7_regime3_switch():
+    from quant_factory import parse_nse_rss_items
+
+    sym_set = {"RELIANCE"}
+    rss_xml = """<rss><channel>
+      <item><title>Reliance MF - Reliance Interval Fund - QIF</title><description>Declaration of NAV is Rs. 13.72</description></item>
+      <item><title>Reliance Industries Limited</title><description>Acquisition of clean energy asset worth Rs 3200 Cr</description></item>
+    </channel></rss>"""
+    parsed = parse_nse_rss_items(rss_xml, "NSE_ANN", sym_set)
+    assert len(parsed) == 1 and "Acquisition" in parsed[0]["excerpt"]
+
+    sig = {"symbol": "TCS", "direction": "LONG", "qty": 20, "sl_px": 950.0, "tgt_px": 1100.0}
+    bars = [
+        _bar(900, 1000.0, 1002.0, 999.0, 1001.0),
+        _bar(907, 1001.0, 1003.0, 1000.0, 1002.0),  # 15:07 -> Regime 2 flattens here
+        _bar(915, 1002.0, 1005.0, 1001.0, 1004.0),
+        _bar(920, 1004.0, 1006.0, 1003.0, 1005.0),  # 15:20 -> Regime 3 flattens here
+    ]
+    r_dec4 = simulate_next_open_trade(sig, bars, "2026-12-04")
+    r_dec7 = simulate_next_open_trade(sig, bars, "2026-12-07")
+    assert r_dec4["exit_reason"] == "EOD_FLATTEN_1507" and r_dec4["exit_minutes_ist"] == 907
+    assert r_dec7["exit_reason"] == "EOD_FLATTEN_1520" and r_dec7["exit_minutes_ist"] == 920
+
+
+
 
 
 

@@ -704,6 +704,15 @@ function ensureAlphaScorecardSheet_(ss) {
     ];
     sh.getRange(1, 1, rows.length, 3).setValues(rows);
   }
+  if (sh.getLastRow() < 16) {
+    const gradRows = [
+      ["Total Audited Trades (Beta Cal 100 / Full 200)", '=COUNTA(Audited_Ledger_and_Friction!A5:A2000)', '=IF(B13>=200,"FULL_200_READY",IF(B13>=100,"BETA_100_WARM","SHADOW_ONLY (<100)"))'],
+      ["P0B / P1 / P2 Avg AI Latency (ms)", '=IFERROR(AVERAGE(AI_Veto_Audit_Log!M2:M2000),0)', '=IF(B14<=8000,"FAST_OK","SLOW_CHECK")'],
+      ["Shadow Calibrated Signals (calP= / AgACI)", '=COUNTIF(AI_Veto_Audit_Log!J2:J2000,"*calP=*")', '=IF(B15>=100,"SAMPLE_100_OK","SHADOW_ACCUMULATING")'],
+      ["Active 2026 Session Regime", '=IF(TODAY()>=DATE(2026,12,7),"REGIME_3 (15:20 Flatten / 15:46 Audit)","REGIME_2 (15:07 Flatten / 15:35 Audit)")', "AUTO_DATE_SWITCH"]
+    ];
+    sh.getRange(13, 1, gradRows.length, 3).setValues(gradRows);
+  }
   return sh;
 }
 

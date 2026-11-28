@@ -1204,7 +1204,45 @@ function runAll() {
   }
   console.log("[PASS] Test 43: Step 4 Shadow Meta-L2, Beta Calibration & AgACI Conformal Band Scoring verified.");
 
-  console.log("\nALL 43 VERIFICATION SUITES PASSED (0 FAILURES).");
+  // TEST 44: Step 5 Scorecard 100/200 Graduation Gates & Dec 4 -> Dec 7 Regime-3 Transition Stress Test
+  const s5Env = installMockGasEnv({
+    initialProps: {
+      V21_SYS_STATE: JSON.stringify({ date: "2026-12-07" }),
+      V21_ACTIVE_WM: "{}",
+      V21_AI_RPD_STATE: '{"date":"","counts":{}}',
+      V21_UI_CMD_QUEUE: "[]",
+      V21_THESIS_STATE: "{}"
+    }
+  });
+  try {
+    const sc = engine.ensureAlphaScorecardSheet_(s5Env.ss);
+    assert(sc && sc.getLastRow() >= 16, "Scorecard must contain all 16 graduation gate rows");
+    const formulas = sc.getRange(13, 1, 4, 3).getValues();
+    assert(formulas[0][2].includes("FULL_200_READY") && formulas[2][1].includes("calP="));
+    assert(formulas[3][1].includes("2026,12,7") && formulas[3][1].includes("REGIME_3"));
+
+    const tkStress = { direction: "LONG", entryTrigger: 1000, entryPrice: 1000, stopLoss: 988, target1: 1030, qty: 20, status: "ACTIVE_LIVE", exitState: "BREATHE" };
+    const wmStress = { initSl: 988, peakFav: 1005, isFno: true, filledSec: 1765080000, slUpdatedSec: 1765080000 };
+    const dec4Flat = engine.evaluateApexExitStep_(tkStress, 1002, [], null, 3, 1000, 0.2, { dateStr: "2026-12-04", hhmm: 1507 }, wmStress, null);
+    assert.strictEqual(dec4Flat.action, "CLOSE_FULL");
+    assert.strictEqual(dec4Flat.reason, "EOD_1507_MARKETABLE_FLATTEN");
+
+    const dec7Hold1508 = engine.evaluateApexExitStep_(tkStress, 1002, [], null, 3, 1000, 0.2, { dateStr: "2026-12-07", hhmm: 1508 }, wmStress, null);
+    assert.strictEqual(dec7Hold1508.action, "HOLD", "Dec 7 Regime-3 must NOT flatten early at 15:08");
+
+    const dec7Flat1520 = engine.evaluateApexExitStep_(tkStress, 1002, [], null, 3, 1000, 0.2, { dateStr: "2026-12-07", hhmm: 1520 }, wmStress, null);
+    assert.strictEqual(dec7Flat1520.action, "CLOSE_FULL");
+    assert.strictEqual(dec7Flat1520.reason, "EOD_1520_MARKETABLE_FLATTEN");
+
+    // Hard SL precedes EOD_1520 flatten
+    const dec7SlFirst = engine.evaluateApexExitStep_(tkStress, 987.5, [], null, 3, 1000, -1.2, { dateStr: "2026-12-07", hhmm: 1520 }, wmStress, null);
+    assert.strictEqual(dec7SlFirst.reason, "SL_HIT");
+  } finally {
+    s5Env.restore();
+  }
+  console.log("[PASS] Test 44: Step 5 Scorecard 100/200 Graduation Gates & Dec 4 -> Dec 7 Regime-3 Switch verified.");
+
+  console.log("\nALL 44 VERIFICATION SUITES PASSED (0 FAILURES).");
 }
 
 runAll();
