@@ -1,0 +1,64 @@
+{
+  "total_trades": 53,
+  "train_n": 24,
+  "purge_embargo_sessions": 1,
+  "oos_n": 27,
+  "oos_base_win_rate": 0.5926,
+  "oos_raw_l2": {
+    "brier": 0.22855,
+    "ece": 0.12615
+  },
+  "oos_beta_cal": {
+    "brier": 0.22855,
+    "ece": 0.12615
+  },
+  "meta_model": {
+    "weights": [
+      0.21441,
+      -0.39786,
+      -0.24014,
+      0.41449,
+      0.24317
+    ],
+    "intercept": 0.94274,
+    "means": [
+      3.055,
+      1.77967,
+      10.6098,
+      -0.10241,
+      0.50428
+    ],
+    "stds": [
+      1.57054,
+      0.35401,
+      8.35351,
+      1.33464,
+      0.97892
+    ],
+    "base_rate": 0.7083,
+    "sample_n": 24,
+    "status": "SHADOW_LOW_N"
+  },
+  "beta_params": {
+    "a": 1.0,
+    "b": 1.0,
+    "c": 0.0,
+    "sample_n": 24,
+    "status": "SHADOW_WARMUP"
+  },
+  "agaci_oos": {
+    "target_cov": 0.8,
+    "emp_cov": 0.8148,
+    "mean_width_r": 3.117,
+    "final_summary": {
+      "alpha": 0.2,
+      "eff_alpha": 0.2327,
+      "target_cov": 0.8,
+      "emp_cov": 0.8235,
+      "radius_r": 1.116,
+      "sample_n": 51,
+      "status": "AGACI_ACTIVE"
+    }
+  },
+  "shadow_only_recommendation": "SHADOW_LOGGING (awaiting n>=100-200 resolved live trades before hard gating)"
+}

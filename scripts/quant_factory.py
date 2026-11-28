@@ -37,6 +37,13 @@ import requests
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "scripts"))
 
+from intraday_core.calibration import (
+    AgaciConformalTracker,
+    extract_5_meta_features,
+    fit_beta_calibration,
+    fit_meta_logistic,
+    predict_meta_proba,
+)
 from intraday_core.execution_model import edge_spread, yang_zhang_vol
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -589,6 +596,7 @@ def build_quant_daily_cache(
     stocks_rows: List[Dict[str, Any]] = []
     meta_X: List[List[float]] = []
     meta_y: List[int] = []
+    agaci_obs: List[float] = []
     ban_set = set(fo_ban)
 
     for sym in UNIVERSE_SYMBOLS:
@@ -645,11 +653,14 @@ def build_quant_daily_cache(
         pre = preopen_map.get(sym, {})
         prev_ret = float((df1["Close"].iloc[-1] / df1["Close"].iloc[-2] - 1.0) * 100.0) if len(df1) >= 2 else 0.0
         if len(df1) >= 25:
-            # Causal 1-day-lagged proxy sample for light L2 warmup weights
+            # Causal 1-day-lagged proxy sample for light L2 + Beta/AgACI shadow calibration
             r_prev = float(df1["Close"].iloc[-2] / df1["Close"].iloc[-3] - 1.0)
-            r_target = 1 if (float(df1["Close"].iloc[-1] / df1["Open"].iloc[-1] - 1.0) > 0.004) else 0
-            meta_X.append([1.0, yz_20 * 100.0, s_edge * 10000.0, ats_z, r_prev * 100.0])
+            r_intraday = float(df1["Close"].iloc[-1] / df1["Open"].iloc[-1] - 1.0)
+            r_target = 1 if r_intraday > 0.004 else 0
+            r_norm = (r_intraday / max(0.008, yz_20 * 0.5)) if yz_20 > 0 else 0.0
+            meta_X.append(extract_5_meta_features(1.5, yz_20 * 100.0, s_edge * 10000.0, ats_z, r_prev * 100.0))
             meta_y.append(r_target)
+            agaci_obs.append(round(r_norm, 3))
 
         stocks_rows.append({
             "Symbol": sym,
@@ -666,7 +677,18 @@ def build_quant_daily_cache(
             "Updated_IST": now_ist.strftime("%Y-%m-%d %H:%M:%S"),
         })
 
-    model_params = fit_l2_logistic_numpy(np.asarray(meta_X, dtype=float), np.asarray(meta_y, dtype=float))
+    X_mat = np.asarray(meta_X, dtype=float)
+    y_vec = np.asarray(meta_y, dtype=float)
+    model_params = fit_meta_logistic(X_mat, y_vec, l2=2.5)
+    p_in = predict_meta_proba(X_mat, model_params) if len(X_mat) > 0 else np.asarray([])
+    beta_params = fit_beta_calibration(p_in, y_vec, prior_strength=25.0)
+    agaci_tracker = AgaciConformalTracker(alpha=0.20)
+    center_r = round(float(np.median(agaci_obs)), 3) if agaci_obs else 0.0
+    for val_r in agaci_obs:
+        agaci_tracker.update(val_r, center=center_r)
+    agaci_summary = agaci_tracker.summary()
+    agaci_summary["center_r"] = center_r
+
     payload = {
         "schema_version": "v22.0",
         "as_of_date": as_of_date,
@@ -677,8 +699,8 @@ def build_quant_daily_cache(
         "catalyst_events": catalyst_events,
         "model_params": {
             "l2_logistic": model_params,
-            "beta_calibration": {"a": 1.0, "b": 0.0, "c": 1.0, "status": "SHADOW_WARMUP"},
-            "agaci": {"alpha": 0.10, "gamma": 0.05, "status": "SHADOW_WARMUP"},
+            "beta_calibration": beta_params,
+            "agaci": agaci_summary,
         },
         "stocks": stocks_rows,
     }

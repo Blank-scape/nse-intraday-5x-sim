@@ -2766,6 +2766,57 @@ function loadQuantCacheFromSheet_(ss) {
   return out;
 }
 
+function scoreMetaAndBetaV22_(setup, qStock, quantCachePack, niftyChgPct) {
+  const clamp = function (v, lo, hi) { return Math.max(lo, Math.min(hi, v)); };
+  const sigm = function (z) { return 1 / (1 + Math.exp(-clamp(z, -25, 25))); };
+  const mp = (quantCachePack && quantCachePack.modelParams) ? quantCachePack.modelParams : {};
+  const w = safeJsonParse_(String(mp.l2_weights || "[]"), null);
+  const means = safeJsonParse_(String(mp.l2_means || "[]"), null);
+  const stds = safeJsonParse_(String(mp.l2_stds || "[]"), null);
+  const bVal = Number(mp.l2_intercept != null ? mp.l2_intercept : 0);
+  const beta = safeJsonParse_(String(mp.beta_calibration || "{}"), {}) || {};
+  const agaci = safeJsonParse_(String(mp.agaci_band || "{}"), {}) || {};
+
+  const rv = clamp(Number((setup && setup.rvol) || 1.5), 0.2, 8.0);
+  const yzPct = clamp(qStock && qStock.yzVol > 0 ? Number(qStock.yzVol) * 100 : 2.0, 0.2, 10.0);
+  const edgeBps = clamp(qStock && qStock.edgeSpread > 0 ? Number(qStock.edgeSpread) * 10000 : 4.0, 0.0, 80.0);
+  const atsZ = clamp(qStock ? Number(qStock.avgTradeSizeZ || 0) : 0.0, -4.0, 4.0);
+  const rawIdxRel = (Number((setup && setup.dayPct) || 0) - Number(niftyChgPct || 0)) * (setup && setup.direction === "SHORT" ? -1 : 1);
+  const idxRel = clamp(rawIdxRel, -6.0, 6.0) * 0.85;
+  const feats = [rv, yzPct, edgeBps, atsZ, idxRel];
+
+  let pRaw = 0.5;
+  if (Array.isArray(w) && w.length === 5 && Array.isArray(means) && means.length === 5 && Array.isArray(stds) && stds.length === 5) {
+    let z = Number.isFinite(bVal) ? bVal : 0;
+    for (let i = 0; i < 5; i++) {
+      const sd = Number(stds[i]) > 1e-8 ? Number(stds[i]) : 1.0;
+      z += Number(w[i] || 0) * ((feats[i] - Number(means[i] || 0)) / sd);
+    }
+    pRaw = clamp(sigm(z), 1e-4, 1 - 1e-4);
+  }
+  const ba = Number(beta.a != null ? beta.a : 1.0);
+  const bb = Number(beta.b != null ? beta.b : 1.0);
+  const bc = Number(beta.c != null ? beta.c : 0.0);
+  const zCal = ba * Math.log(pRaw) - bb * Math.log(1 - pRaw) + bc;
+  const pCal = clamp(sigm(zCal), 1e-4, 1 - 1e-4);
+
+  const centerR = Number(agaci.center_r != null ? agaci.center_r : 0.45);
+  const radR = Number(agaci.radius_r != null && agaci.radius_r > 0 ? agaci.radius_r : 1.50);
+  const bandLoR = Number((centerR - radR).toFixed(2));
+  const bandHiR = Number((centerR + radR).toFixed(2));
+  const status = String(agaci.status || beta.status || "SHADOW_WARMUP");
+  return {
+    ok: true,
+    features: feats,
+    pRaw: Number(pRaw.toFixed(4)),
+    pCal: Number(pCal.toFixed(4)),
+    bandLoR: bandLoR,
+    bandHiR: bandHiR,
+    status: status,
+    summaryStr: "calP=" + pCal.toFixed(2) + "|R[" + bandLoR.toFixed(1) + "," + bandHiR.toFixed(1) + "]"
+  };
+}
+
 function triggerGithubQuantEod1900() { return triggerGithubQuantFactory("eod"); }
 function triggerGithubQuantPremarketManual() {
   const res = triggerGithubQuantFactory("premarket");
@@ -3051,6 +3102,9 @@ function masterHeartbeat1m_(isManual, forceScan, opts) {
           if (setup) {
             setup.thesisCard = tCard;
             setup.industry = info.industry;
+            const shadowCal = scoreMetaAndBetaV22_(setup, qStock, quantCachePack, niftyChgPre);
+            setup.shadowCalStr = shadowCal.summaryStr;
+            setup.dailyCtxSummary = setup.dailyCtxSummary ? (setup.dailyCtxSummary + " | " + shadowCal.summaryStr) : shadowCal.summaryStr;
             bestSetups.push(setup);
           }
         }
@@ -3742,9 +3796,10 @@ function handleP1DecisionCommit_(ss, p1Pkg, gate, clock, ticketSh, ticketCol, wm
 
   const vetoSh = ss.getSheetByName(SHEET_NAMES.VETO_LOG);
   if (vetoSh) {
+    const vetoFlagsOut = setup.shadowCalStr ? (flagsStr + "|" + setup.shadowCalStr) : flagsStr;
     vetoSh.appendRow([
       clock.dateStr, clock.isoStamp, personaId, p1Pkg.interruptId || (p1Pkg.job && p1Pkg.job.interruptId) || ("INT_" + Date.now()),
-      setup.symbol, setup.candHash, setup.qScore, gate.regime, verdict, flagsStr, pFail, aiRes.model, aiRes.latencyMs,
+      setup.symbol, setup.candHash, setup.qScore, gate.regime, verdict, vetoFlagsOut, pFail, aiRes.model, aiRes.latencyMs,
       setup.signalPx, execFillPx, slAnchor, execT1, 0, 0, 0, "0 / 0"
     ]);
   }
@@ -4447,6 +4502,7 @@ if (typeof module !== "undefined" && module.exports) {
     fetchQuantDailyCache: fetchQuantDailyCache,
     writeCacheRowsToSheet_: writeCacheRowsToSheet_,
     loadQuantCacheFromSheet_: loadQuantCacheFromSheet_,
+    scoreMetaAndBetaV22_: scoreMetaAndBetaV22_,
     triggerGithubQuantEod1900: triggerGithubQuantEod1900,
     auditAndVerifyP0Cards_: auditAndVerifyP0Cards_
   };

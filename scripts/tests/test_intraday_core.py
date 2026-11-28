@@ -410,6 +410,55 @@ def test_step3_primary_nse_filings_and_bulk_25cr_parser():
     assert deals[0]["sym"] == "TCS" and deals[0]["notional_cr"] == 35.0 and deals[0]["source"] == "NSE_BULK_25CR"
 
 
+def test_step4_meta_l2_beta_calibration_and_agaci():
+    import numpy as np
+    from intraday_core.calibration import (
+        AgaciConformalTracker,
+        apply_beta_calibration,
+        brier_and_ece,
+        extract_5_meta_features,
+        fit_beta_calibration,
+        fit_meta_logistic,
+        predict_meta_proba,
+    )
+
+    f = extract_5_meta_features(2.1, 1.8, 3.2, 0.9, 1.5)
+    assert len(f) == 5 and f[4] == pytest.approx(1.5 * 0.85)
+
+    rng = np.random.default_rng(42)
+    X_tr = rng.normal(size=(80, 5))
+    y_tr = (X_tr[:, 0] - 0.6 * X_tr[:, 1] + 0.4 * X_tr[:, 4] > 0).astype(float)
+    X_oos = rng.normal(size=(40, 5))
+    y_oos = (X_oos[:, 0] - 0.6 * X_oos[:, 1] + 0.4 * X_oos[:, 4] > 0).astype(float)
+
+    meta = fit_meta_logistic(X_tr, y_tr, l2=2.5)
+    assert meta["status"] == "FITTED_L2"
+    p_tr = predict_meta_proba(X_tr, meta)
+    p_oos = predict_meta_proba(X_oos, meta)
+    beta = fit_beta_calibration(p_tr, y_tr, prior_strength=25.0)
+    p_cal = apply_beta_calibration(p_oos, beta)
+    m_raw = brier_and_ece(p_oos, y_oos)
+    m_cal = brier_and_ece(p_cal, y_oos)
+    assert 0.0 < m_raw["brier"] < 0.25 and 0.0 < m_cal["brier"] < 0.25
+
+    # Small sample < 25 falls back cleanly to identity Beta parameters
+    beta_small = fit_beta_calibration([0.5] * 10, [0, 1] * 5)
+    assert beta_small["a"] == 1.0 and beta_small["b"] == 1.0 and beta_small["c"] == 0.0
+
+    # AgACI online adaptive coverage stays well-calibrated around target 80%
+    tracker = AgaciConformalTracker(alpha=0.20)
+    res_seq = rng.normal(loc=0.3, scale=1.0, size=90)
+    hits = 0
+    for idx, val in enumerate(res_seq):
+        out = tracker.update(float(val), center=0.3)
+        if idx >= 25 and out["covered"]:
+            hits += 1
+    emp_cov = hits / (len(res_seq) - 25)
+    assert 0.65 <= emp_cov <= 0.95
+    assert tracker.summary()["status"] == "AGACI_ACTIVE"
+
+
+
 
 
 

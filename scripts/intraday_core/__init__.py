@@ -29,6 +29,15 @@ from .execution_model import (
     simulate_next_open_trade,
     yang_zhang_vol,
 )
+from .calibration import (
+    AgaciConformalTracker,
+    apply_beta_calibration,
+    brier_and_ece,
+    extract_5_meta_features,
+    fit_beta_calibration,
+    fit_meta_logistic,
+    predict_meta_proba,
+)
 
 __all__ = [
     "ZerodhaMisFriction",
@@ -41,6 +50,13 @@ __all__ = [
     "evaluate_delise_limit_fill",
     "get_session_timings",
     "simulate_next_open_trade",
+    "AgaciConformalTracker",
+    "extract_5_meta_features",
+    "fit_meta_logistic",
+    "predict_meta_proba",
+    "fit_beta_calibration",
+    "apply_beta_calibration",
+    "brier_and_ece",
     "compute_daily_atr_pct",
     "compute_time_of_day_rvol",
     "compute_wilder_adx",

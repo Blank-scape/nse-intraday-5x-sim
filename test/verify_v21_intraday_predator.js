@@ -1164,7 +1164,47 @@ function runAll() {
   }
   console.log("[PASS] Test 42: Step 3 Headless Layer 2 Ungrounded Hydrogen + Filings + ACC Audit verified.");
 
-  console.log("\nALL 42 VERIFICATION SUITES PASSED (0 FAILURES).");
+  // TEST 43: Step 4 Shadow Meta-L2, Beta Calibration & AgACI Conformal Band Scoring in GAS
+  const cEnv = installMockGasEnv({
+    initialProps: {
+      V21_SYS_STATE: JSON.stringify({ date: "2026-11-28" }),
+      V21_ACTIVE_WM: "{}",
+      V21_AI_RPD_STATE: '{"date":"","counts":{}}',
+      V21_UI_CMD_QUEUE: "[]",
+      V21_THESIS_STATE: "{}"
+    }
+  });
+  try {
+    engine.writeCacheRowsToSheet_(cEnv.ss, {
+      schema_version: "v22.0",
+      as_of_date: "2026-11-28",
+      bhav_date: "2026-11-27",
+      generated_ist: "2026-11-28 08:20:00",
+      mode: "premarket",
+      fo_ban: [],
+      catalyst_events: [],
+      model_params: {
+        l2_logistic: { weights: [0.4, -0.2, -0.1, 0.25, 0.3], intercept: 0.1, means: [1.5, 2.0, 3.5, 0.0, 0.0], stds: [0.5, 0.8, 1.5, 1.0, 1.2], sample_n: 80, status: "FITTED_L2" },
+        beta_calibration: { a: 1.05, b: 0.95, c: 0.02, sample_n: 80, status: "BETA_SHRUNK_SHADOW" },
+        agaci: { alpha: 0.20, center_r: 0.40, radius_r: 1.55, target_cov: 0.80, emp_cov: 0.815, status: "AGACI_ACTIVE" }
+      },
+      stocks: [
+        { Symbol: "TCS", ISIN: "INE467B01029", EDGE_Spread: 0.00035, YZ_Vol: 0.018, Avg_Trade_Size_Z: 0.8, Noise_Area_pct: 1.1, Pledge_LTV_Flag: "OK", FO_Ban: false, PreOpen_IEP: 0, PreOpen_Gap_pct: 0, Corr_Peers_065: "", Updated_IST: "2026-11-28 08:20:00" }
+      ]
+    });
+    const qLoaded = engine.loadQuantCacheFromSheet_(cEnv.ss);
+    const sOut = engine.scoreMetaAndBetaV22_({ direction: "LONG", rvol: 2.2, dayPct: 1.6 }, qLoaded.stocksBySymbol.TCS, qLoaded, 0.4);
+    assert.strictEqual(sOut.ok, true);
+    assert(sOut.pRaw > 0.5 && sOut.pCal > 0.5 && sOut.pCal < 1.0, `Expected positive meta/beta score, got ${JSON.stringify(sOut)}`);
+    assert.strictEqual(sOut.bandLoR, -1.15);
+    assert.strictEqual(sOut.bandHiR, 1.95);
+    assert(sOut.summaryStr.includes("calP=") && sOut.summaryStr.includes("R[-1.1,1.9]") || sOut.summaryStr.includes("R[-1.2,2.0]"));
+  } finally {
+    cEnv.restore();
+  }
+  console.log("[PASS] Test 43: Step 4 Shadow Meta-L2, Beta Calibration & AgACI Conformal Band Scoring verified.");
+
+  console.log("\nALL 43 VERIFICATION SUITES PASSED (0 FAILURES).");
 }
 
 runAll();
