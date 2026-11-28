@@ -189,6 +189,12 @@ def compute_sector_rankings(
         reverse=True,
     )
     ranks = {item["sector"]: idx + 1 for idx, item in enumerate(ranked)}
+    official_ranks = {item["sector"]: idx + 1 for idx, item in enumerate(ranked_official)}
+    for b in extra_baskets:
+        b_srs = round(merged[b] - nifty_chg_pct, 2)
+        beats = sum(1 for item in ranked_official if item["srs"] > b_srs)
+        official_ranks[b] = min(9, beats + 1)
+
     top_long = {item["sector"] for item in ranked_official[:2]}
     top_long_3 = {item["sector"] for item in ranked_official[:3]}
     top_short = {item["sector"] for item in ranked_official[-2:]}
@@ -219,6 +225,7 @@ def compute_sector_rankings(
         "ranked": ranked,
         "ranked_official": ranked_official,
         "ranks": ranks,
+        "official_ranks": official_ranks,
         "changes": merged,
         "top_long_2": top_long,
         "top_long_3": top_long_3,
@@ -449,11 +456,21 @@ def evaluate_v21_engines(
     expiry_rvol_min: float = 2.5,
     eu_open_min: int = 810,
     allow_decoupled_uncarded: bool = False,
+    v22_mode: bool = False,
+    fix_official_rank: Optional[bool] = True,
+    unstarve_q: Optional[bool] = False,
+    unlock_top3_trend: Optional[bool] = False,
+    unlock_e3_steady: Optional[bool] = False,
 ) -> Optional[Dict[str, Any]]:
     """
-    Evaluates the 3 Core v21.1 Intraday Engines & computes deterministic Q_Score (0..100).
-    Returns highest-Q valid trade candidate or None.
+    Evaluates the 3 Core Intraday Engines & computes deterministic Q_Score (0..100).
+    Supports independent toggles (defaulting to v22_mode when omitted) for strict OOS ablation.
     """
+    use_off_rank = v22_mode if fix_official_rank is None else fix_official_rank
+    use_unstarve = v22_mode if unstarve_q is None else unstarve_q
+    use_top3 = v22_mode if unlock_top3_trend is None else unlock_top3_trend
+    use_e3_steady = v22_mode if unlock_e3_steady is None else unlock_e3_steady
+
     regime = gate_state.get("regime", "CASH_SHIELD")
     if regime == "CASH_SHIELD":
         return None
@@ -470,10 +487,13 @@ def evaluate_v21_engines(
         return None
 
     sec_rank = sector_analysis.get("ranks", {}).get(sector, 5)
+    off_rank = sector_analysis.get("official_ranks", {}).get(sector, min(9, sec_rank))
     is_top2_long = sector in sector_analysis.get("top_long_2", set())
     is_top3_long = sector in sector_analysis.get("top_long_3", set())
     is_top2_short = sector in sector_analysis.get("top_short_2", set())
     is_top3_short = sector in sector_analysis.get("top_short_3", set())
+    qual_long = is_top3_long if (use_top3 and regime == "TREND_FULL") else is_top2_long
+    qual_short = is_top3_short if (use_top3 and regime == "TREND_FULL") else is_top2_short
 
     thesis_dir = (thesis_card or {}).get("bias", "NEUTRAL").upper()
     thesis_tier = (thesis_card or {}).get("tier", "NONE").upper()
@@ -536,46 +556,53 @@ def evaluate_v21_engines(
             pts_mkt = 6.0 if n_chg <= 0.25 else 4.0
             q_final = round(_clamp(pts_gap + pts_wick + pts_rvol + pts_ofi + pts_mkt, 0.0, 100.0), 1)
         else:
-            # Compute smooth piecewise-linear Q_Score (0..100) — eliminates step cliffs around 70-72!
+            # Compute smooth piecewise-linear Q_Score (0..100) — eliminates step cliffs & card starvation!
             q = 0.0
-            # 1. Sector Strength (0..25)
-            n_sec = max(9, len(sector_analysis.get("ranks", {})))
-            rank_eff = sec_rank if direction == "LONG" else (n_sec + 1 - sec_rank)
-            q += {1: 25.0, 2: 21.0, 3: 14.0, 4: 8.0}.get(rank_eff, 4.0)
-
-            # 2. Ext-Gated RVOL_ToD (0..22): smooth ramp 1.2->2.5, keeps full 22 up to 3.5x or near VWAP/mean-rev;
-            # only tapers extended momentum chases (rvol > 3.5 & |ext_atr| > 0.80)
-            rvol = prim["rvol_tod"]
-            if rvol <= 3.50 or is_mean_rev or abs(prim["ext_atr"]) <= 0.80:
-                q += 8.0 + 14.0 * _clamp((rvol - 1.20) / 1.30, 0.0, 1.0)
+            # 1. Official-9 Sector Strength (0..25): prevents non-index baskets from docking ranks
+            if use_off_rank:
+                rank_eff = off_rank if direction == "LONG" else (10 - off_rank)
             else:
-                q += max(12.0, 22.0 - (rvol - 3.50) * 4.0)
+                n_sec = max(9, len(sector_analysis.get("ranks", {})))
+                rank_eff = sec_rank if direction == "LONG" else (n_sec + 1 - sec_rank)
+            q += {1: 25.0, 2: 21.0, 3: 15.0 if use_unstarve else 14.0, 4: 9.0 if use_unstarve else 8.0}.get(rank_eff, 4.0)
 
-            # 3. Piecewise-Linear OFI15 & Candle CLV (0..17)
+            # 2. Ext-Gated RVOL_ToD (0..24 in unstarve / 0..22 legacy)
+            rvol = prim["rvol_tod"]
+            rvol_span = 16.0 if use_unstarve else 14.0
+            rvol_cap = 24.0 if use_unstarve else 22.0
+            if rvol <= 3.50 or is_mean_rev or abs(prim["ext_atr"]) <= 0.80:
+                q += 8.0 + rvol_span * _clamp((rvol - 1.20) / 1.30, 0.0, 1.0)
+            else:
+                q += max(12.0, rvol_cap - (rvol - 3.50) * 4.0)
+
+            # 3. Piecewise-Linear OFI15 & Candle CLV (0..19 in unstarve / 0..17 legacy)
             ofi_dir = prim["ofi15"] if direction == "LONG" else -prim["ofi15"]
             clv_dir = prim["clv_last"] if direction == "LONG" else -prim["clv_last"]
-            q += 9.0 * _clamp((ofi_dir + 0.10) / 0.35, 0.0, 1.0)
-            q += 8.0 * _clamp((clv_dir + 0.10) / 0.50, 0.0, 1.0)
+            q += (10.0 if use_unstarve else 9.0) * _clamp((ofi_dir + 0.10) / 0.35, 0.0, 1.0)
+            q += (9.0 if use_unstarve else 8.0) * _clamp((clv_dir + 0.10) / 0.50, 0.0, 1.0)
 
-            # 4. Continuous Wilder ADX + VWAP/POC confluence + Nifty alignment (0..20)
+            # 4. Continuous Wilder ADX + VWAP/POC confluence + Nifty alignment (0..22 in unstarve / 0..20 legacy)
             adx = prim["wilder_adx"]
-            q += 8.0 * _clamp((adx - 14.0) / 10.0, 0.0, 1.0)
+            q += (9.0 if use_unstarve else 8.0) * _clamp((adx - 14.0) / 10.0, 0.0, 1.0)
             vwap_aligned = (price >= prim["vwap"] and price >= prim["poc"]) if direction == "LONG" else (price <= prim["vwap"] and price <= prim["poc"])
             if vwap_aligned or is_mean_rev:
                 q += 7.0
             elif (price >= prim["vwap"]) == (direction == "LONG"):
                 q += 4.0
             n_dir = n_chg if direction == "LONG" else -n_chg
-            q += 5.0 * _clamp(n_dir / 0.45, 0.0, 1.0)
+            q += (6.0 if use_unstarve else 5.0) * _clamp(n_dir / 0.45, 0.0, 1.0)
 
-            # 5. Anti-Chase Extension & Room Bonus (0..16)
+            # 5. Room / Extension + Thesis Card boost
             if thesis_dir == ("BULLISH" if direction == "LONG" else "BEARISH"):
-                q += 10.0 if thesis_tier in ("TIER_1_EVENT", "MANUAL_OVERRIDE") else 6.0
+                if use_unstarve:
+                    q += 8.0 if thesis_tier in ("TIER_1_EVENT", "MANUAL_OVERRIDE") else 5.0
+                else:
+                    q += 10.0 if thesis_tier in ("TIER_1_EVENT", "MANUAL_OVERRIDE") else 6.0
             if not is_mean_rev:
-                q += min(6.0, rem_atr_pct * 2.0)
+                q += min(10.0 if use_unstarve else 6.0, rem_atr_pct * (3.0 if use_unstarve else 2.0))
                 q -= min(12.0, abs(prim["ext_atr"]) * 4.0)
             else:
-                q += 6.0
+                q += (10.0 if use_unstarve else 6.0)
 
             # Strict Top-2 / Bottom-2 focus in SELECTIVE_ROTATION
             if regime == "SELECTIVE_ROTATION" and not is_mean_rev:
@@ -651,43 +678,42 @@ def evaluate_v21_engines(
                 try_add("SHORT", "E1_OVERGAP_EXHAUSTION", sl_wide, wide_thesis=True, bonus=0, is_mean_rev=True)
 
         # C. Calibrated C5 Post-Open Drive (09:40 - 10:30, minutes >= 580)
-        # Empirically PF=2.10 across 45 days once early 09:15-09:35 churn clears!
         if minutes >= 580 and prim["rvol_tod"] >= 1.65:
-            if is_top2_long and n_chg >= 0.18 and price > prim["or15_h"] and price > prim["vwap"] and prim["clv_last"] >= 0.05 and prim["ext_atr"] <= 1.85:
+            if qual_long and n_chg >= 0.18 and price > prim["or15_h"] and price > prim["vwap"] and prim["clv_last"] >= 0.05 and prim["ext_atr"] <= 1.85:
                 sl_atr = price - max(0.0090, min(0.018, 0.48 * prim["daily_atr_pct"] / 100.0)) * price
                 try_add("LONG", "E1_ORB_DRIVE", sl_atr, wide_thesis=False)
-            if is_top2_short and n_chg <= -0.18 and price < prim["or15_l"] and price < prim["vwap"] and prim["clv_last"] <= -0.05 and prim["ext_atr"] >= -1.85:
+            if qual_short and n_chg <= -0.18 and price < prim["or15_l"] and price < prim["vwap"] and prim["clv_last"] <= -0.05 and prim["ext_atr"] >= -1.85:
                 sl_atr = price + max(0.0090, min(0.018, 0.48 * prim["daily_atr_pct"] / 100.0)) * price
                 try_add("SHORT", "E1_ORB_DRIVE", sl_atr, wide_thesis=False)
 
     # =========================================================================
     # ENGINE 2: E2_VWAP_RELOAD_SYMPATHY (10:15 - 13:35 IST, minutes 615..815)
-    # Empirically PF=2.58 with ADX >= 21 + Bot2 Short / Strict Top2 Long
     # =========================================================================
     if 615 <= minutes <= 815:
         if prim["wilder_adx"] >= 21.0 and prim["rvol_tod"] >= 1.35:
-            if is_top2_long and n_chg >= 0.35 and prim["day_pct"] >= 1.2 and -0.40 <= prim["ext_atr"] <= 0.45:
+            if qual_long and n_chg >= 0.35 and prim["day_pct"] >= 1.2 and -0.40 <= prim["ext_atr"] <= 0.45:
                 if prim["clv_last"] >= 0.25 and last["c"] > last["o"]:
                     sl_atr = price - max(0.0090, min(0.018, 0.48 * prim["daily_atr_pct"] / 100.0)) * price
                     try_add("LONG", "E2_VWAP_RELOAD", sl_atr, wide_thesis=False)
-            if is_top2_short and n_chg <= -0.22 and prim["day_pct"] <= -1.1 and -0.55 <= prim["ext_atr"] <= 0.45:
+            if qual_short and n_chg <= -0.22 and prim["day_pct"] <= -1.1 and -0.55 <= prim["ext_atr"] <= 0.45:
                 if last["c"] < last["o"]:
                     sl_atr = price + max(0.0090, min(0.018, 0.48 * prim["daily_atr_pct"] / 100.0)) * price
                     try_add("SHORT", "E2_VWAP_RELOAD", sl_atr, wide_thesis=False)
 
     # =========================================================================
-    # ENGINE 3: E3_FIRST30M_FINAL_MOMENTUM (Coiled Midday + Gao-Han First-30m Persistence, 12:45-14:30)
+    # ENGINE 3: E3_FIRST30M_FINAL_MOMENTUM (Coiled Midday OR Steady Trend Continuation, 12:45-14:30)
     # =========================================================================
     pm_start = max(765, eu_open_min - 30)
     if pm_start <= minutes <= 870:
         coil_ratio = 0.65 if (minutes >= 825 and expiry_type != "NONE") else 0.50
         tight_midday = prim["midday_range"] > 0 and prim["midday_range"] <= coil_ratio * prim["morning_range"]
-        if tight_midday and prim["rvol_tod"] >= 1.65 and prim["wilder_adx"] >= 20.0:
-            r30 = prim.get("r1_first30_pct", 0.0)
-            if is_top2_long and n_chg >= 0.25 and price > max(prim["midday_h"], prim["vwap"]) and prim["clv_last"] >= 0.20 and prim["ext_atr"] <= 1.85:
+        r30 = prim.get("r1_first30_pct", 0.0)
+        steady_trend = use_e3_steady and regime == "TREND_FULL" and prim["wilder_adx"] >= 22.0 and abs(r30) >= 0.45
+        if (tight_midday or steady_trend) and prim["rvol_tod"] >= 1.65 and prim["wilder_adx"] >= 20.0:
+            if qual_long and n_chg >= 0.25 and price > max(prim["midday_h"], prim["vwap"]) and prim["clv_last"] >= 0.20 and prim["ext_atr"] <= 1.85:
                 sl_atr = price - max(0.0090, min(0.018, 0.48 * prim["daily_atr_pct"] / 100.0)) * price
                 try_add("LONG", "E3_PM_MOMENTUM", sl_atr, wide_thesis=False, bonus=(9 if r30 >= 0.60 else 4))
-            if is_top2_short and n_chg <= -0.25 and price < min(prim["midday_l"], prim["vwap"]) and prim["clv_last"] <= -0.20 and prim["ext_atr"] >= -1.85:
+            if qual_short and n_chg <= -0.25 and price < min(prim["midday_l"], prim["vwap"]) and prim["clv_last"] <= -0.20 and prim["ext_atr"] >= -1.85:
                 sl_atr = price + max(0.0090, min(0.018, 0.48 * prim["daily_atr_pct"] / 100.0)) * price
                 try_add("SHORT", "E3_PM_MOMENTUM", sl_atr, wide_thesis=False, bonus=(9 if r30 <= -0.60 else 4))
 

@@ -905,15 +905,30 @@ function fetchNewsFeedItems_(symbols, cache) {
   if (cached) return cached;
   const banMap = {};
   const catalysts = [];
+  const seenPairs = {};
   let rssOk = false;
   try {
-    const res = UrlFetchApp.fetch("https://news.google.com/rss/search?q=NSE+stock+results+OR+order+OR+block+deal+OR+SEBI&hl=en-IN&gl=IN&ceid=IN:en", { muteHttpExceptions: true, timeoutSeconds: 8 });
-    if (res.getResponseCode() === 200) {
-      rssOk = true;
-      const xml = res.getContentText();
+    const urls = [
+      "https://news.google.com/rss/search?q=NSE+stock+results+OR+order+OR+block+deal+OR+SEBI&hl=en-IN&gl=IN&ceid=IN:en",
+      "https://economictimes.indiatimes.com/markets/stocks/rssfeeds/2146842.cms",
+      "https://www.moneycontrol.com/rss/marketreports.xml"
+    ];
+    const focusSyms = (symbols || []).slice(0, 12);
+    if (focusSyms.length >= 2) {
+      urls.push("https://news.google.com/rss/search?q=(" + focusSyms.slice(0, 6).join("+OR+") + ")+stock+NSE+when:2d&hl=en-IN&gl=IN&ceid=IN:en");
+      urls.push("https://news.google.com/rss/search?q=(" + focusSyms.slice(6, 12).join("+OR+") + ")+stock+NSE+when:2d&hl=en-IN&gl=IN&ceid=IN:en");
+    }
+    const reqs = urls.map(function (u) { return { url: u, muteHttpExceptions: true, timeoutSeconds: 8 }; });
+    const responses = UrlFetchApp.fetchAll(reqs);
+    const nowMs = Date.now();
+    for (let rIdx = 0; rIdx < responses.length; rIdx++) {
+      const res = responses[rIdx];
+      if (!res || res.getResponseCode() !== 200) continue;
+      // Consider main Google News RSS or any primary feed 200 as feed health
+      if (rIdx === 0 || (catalysts.length > 0 && urls[rIdx].indexOf("news.google.com") !== -1)) rssOk = true;
+      const xml = res.getContentText() || "";
       const itemRx = /<item>([\s\S]*?)<\/item>/gi;
       let m;
-      const nowMs = Date.now();
       while ((m = itemRx.exec(xml)) !== null) {
         const titleM = m[1].match(/<title>([\s\S]*?)<\/title>/i);
         const pubM = m[1].match(/<pubDate>([\s\S]*?)<\/pubDate>/i);
@@ -921,22 +936,27 @@ function fetchNewsFeedItems_(symbols, cache) {
           ? titleM[1].replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').trim()
           : "";
         const pubMs = pubM ? Date.parse(pubM[1]) : nowMs;
-        if (!rawTitle || (Number.isFinite(pubMs) && (nowMs - pubMs) > 18 * 3600000)) continue;
+        if (!rawTitle || (Number.isFinite(pubMs) && (nowMs - pubMs) > 24 * 3600000)) continue;
 
         for (let i = 0; i < symbols.length; i++) {
           const sym = symbols[i];
           const rx = SYMBOL_COMPANY_ALIASES[sym] || (sym.length >= 4 ? new RegExp("\\b" + sym.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i") : null);
           if (!rx || !rx.test(rawTitle)) continue;
+          const cleanHeadline = rawTitle.slice(0, 120);
+          const dedupKey = sym + "::" + cleanHeadline.toLowerCase();
+          if (seenPairs[dedupKey]) continue;
+          seenPairs[dedupKey] = true;
+          rssOk = true;
           if (NEWS_VETTED_BLACKLIST_RX.test(rawTitle)) {
             banMap[sym] = rawTitle.slice(0, 90);
           } else {
-            catalysts.push({ symbol: sym, headline: rawTitle.slice(0, 120) });
+            catalysts.push({ symbol: sym, headline: cleanHeadline });
           }
         }
       }
     }
   } catch (e) {}
-  const pack = { banMap: banMap, catalysts: catalysts.slice(0, 18) };
+  const pack = { banMap: banMap, catalysts: catalysts.slice(0, 24) };
   if (cache && rssOk) safeCachePut_(cache, "NEWS_ITEMS_18H", pack, 900);
   return pack;
 }
@@ -1574,10 +1594,19 @@ function computeNineSectorRankings_(marketData, tvSectorMap, niftyChgPct, macroD
 
   ranked.sort(function (a, b) { return b.srs - a.srs; });
   const ranks = {};
+  const officialRanks = {};
   const byId = {};
+  for (let o = 0; o < officialRanked.length; o++) {
+    officialRanks[officialRanked[o].id] = o + 1;
+  }
   for (let r = 0; r < ranked.length; r++) {
     ranked[r].rank = r + 1;
     ranks[ranked[r].id] = r + 1;
+    if (!ranked[r].isOfficial) {
+      let beats = 0;
+      for (let oi = 0; oi < officialRanked.length; oi++) if (officialRanked[oi].srs > ranked[r].srs) beats++;
+      officialRanks[ranked[r].id] = Math.min(9, beats + 1);
+    }
     byId[ranked[r].id] = ranked[r];
   }
 
@@ -1609,6 +1638,7 @@ function computeNineSectorRankings_(marketData, tvSectorMap, niftyChgPct, macroD
     officialSectors: officialRanked,
     byId: byId,
     ranks: ranks,
+    officialRanks: officialRanks,
     topLong2: topLong2,
     topLong3: topLong3,
     topShort2: topShort2,
@@ -1986,14 +2016,25 @@ function compute12BinPoc_(todayBars, lo, hi) {
  * FinTradeBench Symbolic Anonymized Tape Encoder:
  * Never leaks real ticker symbol or raw OHLCV number tables into P1/P3 prompts.
  */
-function buildSymbolicTapePacket_(prim, secRank, isFno, anonId, totalSecs) {
-  const recent = (prim.todayBars || []).slice(-5);
+function buildSymbolicTapePacket_(prim, secRank, isFno, anonId, totalSecs, bars1mOpt) {
+  const todayBars = prim.todayBars || [];
+  const avgVol = todayBars.length > 0
+    ? (todayBars.reduce(function (acc, b) { return acc + Number(b.v || 0); }, 0) / todayBars.length)
+    : 0;
+  const recent = todayBars.slice(-5);
   const tokens = recent.map(function (b) {
     const r = Math.max(b.h - b.l, 1e-6);
     const clv = (2 * b.c - b.h - b.l) / r;
     const body = Math.round((Math.abs(b.c - b.o) / r) * 100);
-    return (b.c >= b.o ? "G" : "R") + "(body=" + body + "%,clv=" + (clv >= 0 ? "+" : "") + clv.toFixed(2) + ")";
+    const vx = avgVol > 0 ? (Number(b.v || 0) / avgVol).toFixed(1) + "x" : "NA";
+    return (b.c >= b.o ? "G" : "R") + "(body=" + body + "%,clv=" + (clv >= 0 ? "+" : "") + clv.toFixed(2) + ",v=" + vx + ")";
   });
+  const m1Str = (bars1mOpt && bars1mOpt.length >= 2)
+    ? (" | Tape1m=[" + bars1mOpt.slice(-3).map(function (b1) {
+        const ch = b1.o > 0 ? (((b1.c - b1.o) / b1.o) * 100).toFixed(2) : "0.00";
+        return (b1.c >= b1.o ? "G+" : "R") + ch + "%";
+      }).join(",") + "]")
+    : "";
   const pxLast = (prim.last && prim.last.c) ? prim.last.c : Number(prim.liveCmp || 0);
   const vw = Number(prim.vwap || pxLast);
   const pc = Number(prim.poc || pxLast);
@@ -2004,7 +2045,7 @@ function buildSymbolicTapePacket_(prim, secRank, isFno, anonId, totalSecs) {
   return [
     (anonId || "ASSET_X"),
     "F&O=" + (isFno ? "YES" : "NO"),
-    "SecRank=" + secRank + "/" + (totalSecs || 12),
+    "SecRank=" + Math.min(9, secRank) + "/" + (totalSecs || 9),
     "GapZ=" + (Number(prim.gapZ || 0) >= 0 ? "+" : "") + Number(prim.gapZ || 0).toFixed(2),
     "RVOL_ToD=" + Number(prim.rvol || 1).toFixed(2) + "x",
     "OFI15=" + (Number(prim.ofi15 || 0) >= 0 ? "+" : "") + Number(prim.ofi15 || 0).toFixed(2),
@@ -2013,7 +2054,7 @@ function buildSymbolicTapePacket_(prim, secRank, isFno, anonId, totalSecs) {
     pocSide,
     "DailyATR_Used=" + Math.round(Number(prim.atrUsedPct || 0)) + "%",
     "BandWallDist=" + band.distToWallPct.toFixed(1) + "%",
-    "Tape5m=[" + (tokens.length ? tokens.join(" -> ") : "NO_RECENT_5M") + "]"
+    "Tape5m=[" + (tokens.length ? tokens.join(" -> ") : "NO_RECENT_5M") + "]" + m1Str
   ].join(" | ");
 }
 
@@ -2092,12 +2133,16 @@ function evaluatePlaybooksV21_(symbol, closedBars5m, prevCloseMeta, clock, macro
 
   const info = metaInfo || getStockSectorInfo_(symbol, null);
   const secRank = (sectorAnalysis && sectorAnalysis.ranks && sectorAnalysis.ranks[info.sector]) || 5;
-  const totalSecs = Math.max(9, Object.keys((sectorAnalysis && sectorAnalysis.ranks) || {}).length);
+  const offRank = (sectorAnalysis && sectorAnalysis.officialRanks && sectorAnalysis.officialRanks[info.sector]) || Math.min(9, secRank);
+  const totalSecs = 9;
   const isTop2L = sectorAnalysis && sectorAnalysis.topLong2 && sectorAnalysis.topLong2.indexOf(info.sector) !== -1;
   const isTop3L = sectorAnalysis && sectorAnalysis.topLong3 && sectorAnalysis.topLong3.indexOf(info.sector) !== -1;
   const isTop2S = sectorAnalysis && sectorAnalysis.topShort2 && sectorAnalysis.topShort2.indexOf(info.sector) !== -1;
   const isTop3S = sectorAnalysis && sectorAnalysis.topShort3 && sectorAnalysis.topShort3.indexOf(info.sector) !== -1;
   const isFno = metaInfo ? Boolean(metaInfo.isFno) : true;
+  const bars1mOpt = (metaInfo && metaInfo.bars1m) || null;
+  const nearMissSink = (metaInfo && Array.isArray(metaInfo.nearMisses)) ? metaInfo.nearMisses : null;
+  const corrMult = (metaInfo && Number.isFinite(metaInfo.corrRiskMult)) ? metaInfo.corrRiskMult : 1.0;
   const band = detectNseBandWall_(ind.dayPct, isFno, hhmm >= (timings.newEntryCutoff + 10));
   const thesisBias = thesisCard ? String(thesisCard.bias || "NEUTRAL").toUpperCase() : "NEUTRAL";
   const thesisTier = thesisCard ? String(thesisCard.tier || "NONE").toUpperCase() : "NONE";
@@ -2145,12 +2190,16 @@ function evaluatePlaybooksV21_(symbol, closedBars5m, prevCloseMeta, clock, macro
       const ptsMkt = gateState.niftyChgPct <= 0.25 ? 6 : 4;
       qFinal = Number(clamp(ptsGap + ptsWick + ptsRvol + ptsOfi + ptsMkt + p0AvoidPenalty, 0, 100).toFixed(1));
     } else {
+      let gateTag = "";
       if (gateState.regime === "SELECTIVE_ROTATION" && !isMeanRev) {
-        if (!(direction === "LONG" ? isTop2L : isTop2S) && ind.rvol < 2.2) return;
+        if (!(direction === "LONG" ? isTop2L : isTop2S) && ind.rvol < 2.2) {
+          if (!nearMissSink) return;
+          gateTag = "TOP2";
+        }
       }
-      // Smooth Ext-Gated Q_Score (0..100): full 22 RVOL pts up to 3.5x or near VWAP/mean-rev; only tapers extended chases
+      // Smooth Ext-Gated Q_Score (0..100) using Official-9 rankEff (prevents 12-sector short dock!)
       let q = 0;
-      const rankEff = direction === "LONG" ? secRank : (totalSecs + 1 - secRank);
+      const rankEff = direction === "LONG" ? offRank : (10 - offRank);
       q += ({ 1: 25, 2: 21, 3: 14, 4: 8 }[rankEff] || 4);
       q += (ind.rvol <= 3.50 || isMeanRev || Math.abs(ind.extAtr) <= 0.80)
         ? (8 + 14 * clamp((ind.rvol - 1.20) / 1.30, 0, 1))
@@ -2166,8 +2215,19 @@ function evaluatePlaybooksV21_(symbol, closedBars5m, prevCloseMeta, clock, macro
       if (thesisBias === (direction === "LONG" ? "BULLISH" : "BEARISH")) q += (thesisTier === "TIER_1_EVENT" || thesisTier === "MANUAL_OVERRIDE") ? 10 : 6;
       q += isMeanRev ? 6 : (Math.min(6, remAtrPct * 2) - Math.min(12, Math.abs(ind.extAtr) * 4));
       qFinal = Number(clamp(q + (bonus || 0) + p0AvoidPenalty, 0, 100).toFixed(1));
+      if (gateTag) {
+        if (qFinal >= 52 && nearMissSink) {
+          nearMissSink.push({ symbol: symbol, sector: info.sector, direction: direction, playbook: playbook + "[NM:" + gateTag + "]", signalPx: cmp, entryTrigger: cmp, stopLoss: slPrice, target1: Number((direction === "LONG" ? cmp + 1.85 * slDist : cmp - 1.85 * slDist).toFixed(2)), rvol: ind.rvol, qScore: qFinal, isNearMiss: true, thesisCard: thesisCard });
+        }
+        return;
+      }
     }
-    if (qFinal < GUARDRAILS.Q_SCORE_CUTOFF) return;
+    if (qFinal < GUARDRAILS.Q_SCORE_CUTOFF) {
+      if (qFinal >= 52 && nearMissSink) {
+        nearMissSink.push({ symbol: symbol, sector: info.sector, direction: direction, playbook: playbook + "[NM:Q<70]", signalPx: cmp, entryTrigger: cmp, stopLoss: slPrice, target1: Number((direction === "LONG" ? cmp + 1.85 * slDist : cmp - 1.85 * slDist).toFixed(2)), rvol: ind.rvol, qScore: qFinal, isNearMiss: true, thesisCard: thesisCard });
+      }
+      return;
+    }
 
     let macroMult = direction === "LONG" ? macroDec.longMult : macroDec.shortMult;
     if (info.sector === "IT" && Math.abs(macroDec.nqPct) >= 0.8 && ((direction === "LONG" && macroDec.nqPct > 0) || (direction === "SHORT" && macroDec.nqPct < 0))) {
@@ -2175,13 +2235,13 @@ function evaluatePlaybooksV21_(symbol, closedBars5m, prevCloseMeta, clock, macro
     }
     if (info.sector === "ENERGY" && macroDec.brentPct >= 2.0 && (symbol === "ONGC" || symbol === "GAIL") && direction === "LONG") macroMult = 1.0;
 
-    const effRisk = (gateState.grossRisk || GUARDRAILS.RISK_GROSS_SELECTIVE) * (throttle ? throttle.riskMult : 1) * macroMult * euRiskScale;
+    const effRisk = (gateState.grossRisk || GUARDRAILS.RISK_GROSS_SELECTIVE) * (throttle ? throttle.riskMult : 1) * macroMult * euRiskScale * corrMult;
     const equitySnap = Number((throttle ? throttle.equity : STARTING_CAPITAL_INR) || STARTING_CAPITAL_INR);
     const sized = sizeVolatilityParityEven_(cmp, slDist, effRisk, throttle ? throttle.maxLeverage : 5, equitySnap, wideThesis, remAtrPct, isMeanRev, direction);
     if (!sized.ok) return;
 
     candidates.push({
-      symbol: symbol, sector: info.sector, industry: info.industry, sectorRank: secRank, totalSecs: totalSecs, isFno: isFno,
+      symbol: symbol, sector: info.sector, industry: info.industry, sectorRank: offRank, totalSecs: totalSecs, isFno: isFno,
       playbook: playbook, direction: direction, qScore: qFinal, detGrade: qFinal >= GUARDRAILS.Q_SCORE_HIGH_TIER ? "A+" : "A",
       wideThesis: Boolean(wideThesis), isMeanRev: Boolean(isMeanRev), riskBudgetInr: Number(effRisk.toFixed(2)), equitySnapshot: equitySnap,
       signalPx: cmp, entryTrigger: cmp, stageHigh: ind.last.h, stageLow: ind.last.l, prevCloseDay: ind.prevClose,
@@ -2197,7 +2257,7 @@ function evaluatePlaybooksV21_(symbol, closedBars5m, prevCloseMeta, clock, macro
       isTrendAligned: Boolean(gateState.regime === "TREND_FULL" && (direction === "LONG" ? (macroDec.mDomestic > 0 && isTop3L) : (macroDec.mDomestic < 0 && isTop3S))),
       bSec: sectorAnalysis ? sectorAnalysis.bSec : 0, newsBanReason: newsBanReason || "",
       dailyCtxSummary: (metaInfo && metaInfo.dailyCtx && metaInfo.dailyCtx.summary) || "",
-      symbolicTape: buildSymbolicTapePacket_(ind, secRank, isFno, "ASSET_X", totalSecs),
+      symbolicTape: buildSymbolicTapePacket_(ind, offRank, isFno, "ASSET_X", totalSecs, bars1mOpt),
       candHash: symbol + "_" + direction + "_" + playbook + "_" + clock.dateStr + "_" + clock.hhmm
     });
   }
@@ -2773,7 +2833,7 @@ function masterHeartbeat1m_(isManual, forceScan, opts) {
   const dueGhCache = clock.hhmm >= 820 && clock.hhmm < 905 && !sys.ghCacheReady && (current5mBucket > Number(sys.lastGhFetchBucket == null ? -1 : sys.lastGhFetchBucket));
   const dueGh0909 = clock.hhmm >= 909 && clock.hhmm < 911 && !sys.gh0909;
   const dueGh0911 = clock.hhmm >= 911 && clock.hhmm <= 915 && !sys.gh0911;
-  const dueP0B = clock.hhmm >= GUARDRAILS.PRE_OPEN_THESIS_HHMM && clock.hhmm < 908 && !sys.w0845;
+  const dueP0B = clock.hhmm >= GUARDRAILS.PRE_OPEN_THESIS_HHMM && clock.hhmm < 925 && !sys.w0845;
   const dueGap0913 = clock.hhmm >= GUARDRAILS.GAP_PRELIM_HHMM && clock.hhmm < 915 && !sys.w0913;
   const dueGap0916 = clock.hhmm >= GUARDRAILS.GAP_SETTLE_HHMM && clock.hhmm <= 922 && !sys.w0916;
   const dueP0BMidday = clock.totalMinutes >= (euOpenMin - 5) && clock.totalMinutes <= (euOpenMin + 15) && !sys.w1235;
@@ -2828,7 +2888,7 @@ function masterHeartbeat1m_(isManual, forceScan, opts) {
     const p0Res = runP0BPreMarketThesis_(ss, clock, cache, props);
     if (p0Res && p0Res.ok) sys.w0845 = true;
     props.setProperty(PROP_KEYS.SYS_STATE, JSON.stringify(sys));
-    if (!isManual) return;
+    if (!isManual && clock.hhmm < 908) return;
   }
 
   const tP1a0 = Date.now();
@@ -2949,6 +3009,11 @@ function masterHeartbeat1m_(isManual, forceScan, opts) {
         const thesisCards = loadActiveThesisCards_(ss, clock, marketData["^NSEI"], props);
         const expiryPre = isNseExpiryDay_(clock.dateStr);
         const bestSetups = [];
+        const nearMissSetups = [];
+        const openPeerSyms = sheetsPre.ticketRows.filter(function (r) {
+          const st = String(r[tColPre.Status] || "").trim();
+          return st && st !== "CLOSED" && st !== "CANCELLED";
+        }).map(function (r) { return String(r[tColPre.Symbol] || "").trim().toUpperCase(); });
         const nowMs = Date.now();
         for (let s = 0; s < symbolsToTrack.length; s++) {
           const sym = symbolsToTrack[s];
@@ -2961,8 +3026,20 @@ function masterHeartbeat1m_(isManual, forceScan, opts) {
           if (usedCnt >= 2 || (usedCnt >= 1 && !canSecondBullet)) continue;
           if (!marketData[sym] || !marketData[sym].closed5m) continue;
 
+          const qStock = (quantCachePack && quantCachePack.asOfDate === clock.dateStr && quantCachePack.stocksBySymbol) ? quantCachePack.stocksBySymbol[sym] : null;
+          let corrRiskMult = 1.0;
+          if (qStock && qStock.corrPeers065 && openPeerSyms.length > 0) {
+            const pStr = qStock.corrPeers065;
+            for (let op = 0; op < openPeerSyms.length; op++) {
+              if (pStr.indexOf(openPeerSyms[op] + ":") !== -1) { corrRiskMult = 0.50; break; }
+            }
+          }
           const tCard = thesisCards[sym] || null;
-          const metaInfo = Object.assign({ isFno: secMap[sym] === "NO BAND" || secMap[sym] === "NOBAND", p0State: p0State, dailyCtx: dailyCtxMap[sym] || null }, info);
+          const metaInfo = Object.assign({
+            isFno: secMap[sym] === "NO BAND" || secMap[sym] === "NOBAND",
+            p0State: p0State, dailyCtx: dailyCtxMap[sym] || null,
+            bars1m: marketData[sym].bars1m || null, nearMisses: nearMissSetups, corrRiskMult: corrRiskMult
+          }, info);
           const setup = evaluatePlaybooksV21_(
             sym, marketData[sym].closed5m, marketData[sym].prevClose, clock, macroPre, secPre, gatePre,
             throttlePre, dailyAtrMap[sym], newsPack.banMap[sym], tCard, expiryPre, metaInfo, dashPre
@@ -2974,7 +3051,8 @@ function masterHeartbeat1m_(isManual, forceScan, opts) {
           }
         }
         bestSetups.sort(function (a, b) { return b.qScore - a.qScore; });
-        bestSetupsForMatrix = bestSetups;
+        nearMissSetups.sort(function (a, b) { return b.qScore - a.qScore; });
+        bestSetupsForMatrix = bestSetups.concat(nearMissSetups.slice(0, 12));
 
         if (bestSetups.length > 0 && (Date.now() - tickStartMs) < 45000) {
           let top = null;

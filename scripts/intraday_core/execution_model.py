@@ -227,6 +227,9 @@ def yang_zhang_vol(daily_bars: Sequence[Dict[str, Any]], window: int = 20) -> fl
             continue
         o_i = math.log(o / prev_c)
         c_i = math.log(c / o)
+        # Unadjusted corporate split / bonus ex-date guard (e.g., 1:1 bonus -> ~2x overnight gap while intraday move is normal)
+        if abs(o_i) > 0.35 and abs(math.log(h / l)) < 0.15:
+            o_i = 0.0
         u_i = math.log(h / o)
         d_i = math.log(l / o)
         rs_i = u_i * (u_i - c_i) + d_i * (d_i - c_i)
@@ -457,3 +460,47 @@ def simulate_next_open_trade(
         "exit_minutes_ist": exit_min,
         "regime": timings["regime"],
     }
+
+
+def realized_semivariance_and_bns_jump(bars_5m: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Compute Barndorff-Nielsen & Shephard realized semivariances (RS+, RS-) and
+    jump z-stat (`z_BNS > 2.326` indicates an intraday price discontinuity/jump at 99% confidence).
+    """
+    if not bars_5m or len(bars_5m) < 6:
+        return {"rs_pos": 0.0, "rs_neg": 0.0, "rv": 0.0, "bv": 0.0, "z_bns": 0.0, "jump_detected": False}
+    rets: List[float] = []
+    for i in range(1, len(bars_5m)):
+        c0 = float(bars_5m[i - 1].get("c", bars_5m[i - 1].get("close", 0.0)))
+        c1 = float(bars_5m[i].get("c", bars_5m[i].get("close", 0.0)))
+        if c0 > 0.0 and c1 > 0.0:
+            rets.append(math.log(c1 / c0))
+    m = len(rets)
+    if m < 5:
+        return {"rs_pos": 0.0, "rs_neg": 0.0, "rv": 0.0, "bv": 0.0, "z_bns": 0.0, "jump_detected": False}
+
+    r_arr = np.asarray(rets, dtype=float)
+    rs_pos = float(np.sum(r_arr[r_arr > 0.0] ** 2))
+    rs_neg = float(np.sum(r_arr[r_arr < 0.0] ** 2))
+    rv = rs_pos + rs_neg
+    mu1_sq = 2.0 / math.pi
+    abs_r = np.abs(r_arr)
+    bv = float((1.0 / mu1_sq) * np.sum(abs_r[1:] * abs_r[:-1]))
+    tri = np.sum((abs_r[2:] ** (4.0 / 3.0)) * (abs_r[1:-1] ** (4.0 / 3.0)) * (abs_r[:-2] ** (4.0 / 3.0)))
+    mu_4_3 = 2.0 ** (2.0 / 3.0) * math.gamma(7.0 / 6.0) / math.gamma(0.5)
+    tq = float(m * (mu_4_3 ** -3) * tri) if len(abs_r) >= 3 else 0.0
+    if rv <= 1e-12 or bv <= 1e-12:
+        return {"rs_pos": rs_pos, "rs_neg": rs_neg, "rv": rv, "bv": bv, "z_bns": 0.0, "jump_detected": False}
+
+    theta = (math.pi ** 2) / 4.0 + math.pi - 5.0
+    denom_var = max(1e-16, theta * max(1.0, tq / max(1e-16, bv ** 2)) / m)
+    z_bns = float(((rv - bv) / rv) / math.sqrt(denom_var))
+    return {
+        "rs_pos": rs_pos,
+        "rs_neg": rs_neg,
+        "rv": rv,
+        "bv": bv,
+        "z_bns": round(z_bns, 3),
+        "jump_detected": z_bns > 2.326,
+    }
+

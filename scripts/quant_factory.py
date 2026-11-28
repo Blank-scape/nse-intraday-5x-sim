@@ -371,11 +371,12 @@ def build_quant_daily_cache(
     # Strictly < as_of_date to prevent lookahead leakage on backtests / live premarket
     daily_map, bars5_map = load_daily_and_5m_history(UNIVERSE_SYMBOLS, cutoff_date=as_of_date, offline=offline)
 
-    # 20d pairwise return correlation matrix (for 0.65 same-direction slot veto)
+    # 20d pairwise return correlation matrix (for 0.65 same-direction slot veto; filter unadjusted split jumps)
     ret_series: Dict[str, pd.Series] = {}
     for sym, df1 in daily_map.items():
         if len(df1) >= 21:
             r = df1["Close"].pct_change().dropna().tail(20)
+            r = r[r.abs() < 0.30]
             if len(r) >= 15:
                 ret_series[sym] = r
     corr_peers: Dict[str, List[str]] = {}
@@ -430,9 +431,12 @@ def build_quant_daily_cache(
         else:
             ats_z = 0.0
 
-        # Pledge LTV stress flag: pledge >= 25% & 52w drawdown >= 25% -> escalated >70% LTV margin hazard
+        # Pledge LTV stress flag: guard unadjusted split drops in 52w High vs Close
         last_close = float(df1["Close"].iloc[-1])
-        high_52w = float(df1["High"].max())
+        df1_tail25 = df1.tail(25)
+        adj_ratios = (df1_tail25["Open"] / df1_tail25["Close"].shift(1)).dropna()
+        has_unadj_split = bool((adj_ratios < 0.65).any() or (adj_ratios > 1.55).any())
+        high_52w = float(df1["High"].tail(10).max() if has_unadj_split else df1["High"].max())
         dd_52w = (last_close - high_52w) / high_52w if high_52w > 0 else 0.0
         pledge_pct = float(pledge_map.get(sym, 0.0))
         if pledge_pct >= 25.0 and dd_52w <= -0.25:

@@ -26,6 +26,7 @@ from intraday_core import (
     estimate_oneway_exec_cost,
     evaluate_delise_limit_fill,
     get_session_timings,
+    realized_semivariance_and_bns_jump,
     simulate_next_open_trade,
     yang_zhang_vol,
 )
@@ -360,6 +361,30 @@ def test_step1_baselines_and_quant_factory_offline(tmp_path):
     assert tr["entry_open"] == 1011.0
     summ = summarize_baseline_trades([tr], ["2026-11-25", "2026-11-26"], split_idx=1)
     assert summ["oos"]["trades"] == 1
+
+
+def test_step2_official_ranks_bns_jump_and_split_guard():
+    # 1. Official-9 ranks immune to weaker non-index baskets on short side
+    sec = compute_sector_rankings(
+        {"BANK": 0.4, "IT": 0.8, "AUTO": 0.2, "PHARMA": 0.1, "METAL": -1.5, "ENERGY": -0.2, "FMCG": 0.0, "REALTY": -0.4, "FIN": 0.3, "AVIATION": -2.5},
+        nifty_chg_pct=0.0,
+    )
+    assert sec["official_ranks"]["METAL"] == 9
+    assert sec["ranks"]["AVIATION"] == 10
+
+    # 2. Unadjusted split overnight jump (e.g. TECHM 1750 -> 863) does not inflate Yang-Zhang vol to 0.16+
+    bars_split = [{"o": 1750.0, "h": 1765.0, "l": 1734.0, "c": 1750.0} for _ in range(10)]
+    bars_split += [{"o": 863.0, "h": 875.0, "l": 855.0, "c": 868.0} for _ in range(11)]
+    yz_clean = yang_zhang_vol(bars_split, window=20)
+    assert math.isfinite(yz_clean) and yz_clean < 0.03
+
+    # 3. BNS Jump z-stat flags large single-bar 5m discontinuity
+    flat_5m = [_bar(555 + i * 5, 100.0 + i * 0.05, 100.2 + i * 0.05, 99.9 + i * 0.05, 100.1 + i * 0.05) for i in range(11)]
+    flat_5m.append(_bar(610, 100.6, 105.0, 100.6, 104.8))
+    bns = realized_semivariance_and_bns_jump(flat_5m)
+    assert bns["rs_pos"] > bns["rs_neg"]
+    assert bns["jump_detected"] is True and bns["z_bns"] > 2.326
+
 
 
 

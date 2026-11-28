@@ -25,6 +25,7 @@ from .execution_model import (
     estimate_oneway_exec_cost,
     evaluate_delise_limit_fill,
     get_session_timings,
+    realized_semivariance_and_bns_jump,
     simulate_next_open_trade,
     yang_zhang_vol,
 )
@@ -35,6 +36,7 @@ __all__ = [
     "edge_spread",
     "edge_rolling",
     "yang_zhang_vol",
+    "realized_semivariance_and_bns_jump",
     "estimate_oneway_exec_cost",
     "evaluate_delise_limit_fill",
     "get_session_timings",

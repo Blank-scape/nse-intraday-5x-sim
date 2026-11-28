@@ -1025,7 +1025,64 @@ function runAll() {
   }
   console.log("[PASS] Test 40: Option 1 GitHub workflow_dispatch & Tabular Quant_Daily_Cache Pull verified.");
 
-  console.log("\nALL 40 VERIFICATION SUITES PASSED (0 FAILURES).");
+  // TEST 41: Step 2 Official-9 Short Rank Fix (No 12-Sector Dock), VolX Tape5m/1m, Multi-RSS Dedup & P0B Catch-Up
+  const secOffCheck = engine.computeNineSectorRankings_({
+    "^CNXIT": { prevClose: 40000, bars: [{ dateStr: "2026-11-26", h: 41200, l: 40000, c: 41100, v: 5000 }] },
+    "^CNXMETAL": { prevClose: 9000, bars: [{ dateStr: "2026-11-26", h: 9010, l: 8700, c: 8720, v: 5000 }] },
+    INDIGO: { price: 3800, prevClose: 4000, bars: [] } // AVIATION even weaker than Metal -> secRank 12, Metal secRank 9..11!
+  }, null, 0.2, decStrong, {}, "2026-11-26");
+  assert.strictEqual(secOffCheck.officialRanks.METAL, 9, "Worst official sector METAL must keep officialRank=9 despite 12 baskets");
+
+  // Uncarded METAL short must NOT be docked by 12-sector arithmetic
+  const shortBars = buildMock5mSessionBars("2026-11-26", 1000, (i, mins, op) => {
+    if (i < 3) return { o: op, h: op + 3, l: op - 8, c: op - 6, v: 120000 };
+    if (i < 5) return { o: op - 6, h: op - 2, l: op - 10, c: op - 7, v: 130000 };
+    return { o: op - 7, h: op - 6, l: op - 17, c: op - 15, v: 260000 };
+  }, 6);
+  const sigShortOff9 = engine.evaluatePlaybooksV21_(
+    "TATASTEEL", shortBars, 1005, { dateStr: "2026-11-26", hhmm: 945, totalMinutes: 585 },
+    { mDomestic: -0.7, mExternal: -0.2, longMult: 0.65, shortMult: 1.0, euOpenMin: 810, nqPct: -0.5, brentPct: 0 },
+    secOffCheck, { regime: "TREND_FULL", grossRisk: 1050, longAllowed: true, shortAllowed: true, niftyChgPct: -0.55 },
+    { maxLeverage: 5, riskMult: 1, equity: 100000 }, 3.6, null, null, "NONE",
+    { sector: "METAL", industry: "FERROUS", mcapCr: 190000, isFno: true, bars1m: [{ o: 988, h: 989, l: 985, c: 985.5 }, { o: 985.5, h: 986, l: 984, c: 984.5 }] }, null
+  );
+  assert(sigShortOff9 && sigShortOff9.direction === "SHORT" && sigShortOff9.qScore >= 70, `Expected uncarded METAL short Q>=70 without 12-sec dock, got ${JSON.stringify(sigShortOff9)}`);
+  assert(sigShortOff9.symbolicTape.includes(",v=") && sigShortOff9.symbolicTape.includes("Tape1m=["), "Symbolic tape must include per-bar volX & Tape1m micro-context");
+  assert(sigShortOff9.symbolicTape.includes("SecRank=9/9"), "Symbolic tape SecRank must use /9 denominator");
+
+  // Multi-RSS deduplication & 09:14 P0B catch-up window
+  const s2Env = installMockGasEnv({
+    initialProps: {
+      GEMINI_API_KEYS: "AIzaKeyS2",
+      V21_SYS_STATE: JSON.stringify({ date: "2026-11-27", w0845: false }),
+      V21_ACTIVE_WM: "{}",
+      V21_AI_RPD_STATE: '{"date":"","counts":{}}',
+      V21_UI_CMD_QUEUE: "[]",
+      V21_THESIS_STATE: "{}"
+    }
+  });
+  try {
+    s2Env.setHttpRouter((url) => {
+      if (url.includes("news.google.com") || url.includes("economictimes") || url.includes("moneycontrol")) {
+        return { code: 200, body: "<rss><channel><item><title>TCS wins mega deal</title></item></channel></rss>" };
+      }
+      if (url.includes("generativelanguage.googleapis.com")) {
+        return { code: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ session_bias: "BULLISH", regime_hint: "TREND", avoid_sectors: [], cards: [] }) }] } }] }) };
+      }
+      return { code: 200, body: "{}" };
+    });
+    const dedupNews = engine.fetchNewsFeedItems_(["TCS", "INFY"], s2Env.cache);
+    assert.strictEqual(dedupNews.catalysts.length, 1, "Multi-feed duplicate headline must deduplicate cleanly");
+
+    engine.masterHeartbeat1m_(false, false, { nowDate: new Date("2026-11-27T09:14:00+05:30") });
+    const stCatch = JSON.parse(s2Env.props.getProperty("V21_SYS_STATE"));
+    assert.strictEqual(stCatch.w0845, true, "09:14 catch-up must execute P0B if 08:45 was missed");
+  } finally {
+    s2Env.restore();
+  }
+  console.log("[PASS] Test 41: Step 2 Official-9 Short Rank Fix, VolX/Tape1m, Multi-RSS Dedup & P0B Catch-Up verified.");
+
+  console.log("\nALL 41 VERIFICATION SUITES PASSED (0 FAILURES).");
 }
 
 runAll();
