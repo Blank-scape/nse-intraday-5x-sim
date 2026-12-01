@@ -1,16 +1,16 @@
-"""
+﻿"""
 Layer 1 Overnight / Pre-Market / Pre-Open Quant Factory (v22.0).
 
 Runs inside GitHub Actions (workflow_dispatch: eod | premarket | preopen) or locally:
-- Warm NSE session cookies against filings page (no hardcoded GCP tarpit exposure in GAS).
-- Downloads UDiFF CM Bhavcopy (ISIN), sec_bhavdata_full (20d Avg_Trade_Size z-score),
-  fo_secban.csv (F&O ban list), corporates-pit-gg (Pledge LTV stress vs 52w drawdown),
-  and market-data-pre-open?key=FO (for preopen mode).
-- Computes strictly T-1 causal Ardia-Guidotti-Kroencke (2024) EDGE spread,
-  20d Yang-Zhang volatility, 14d opening Noise Area, 20d >=0.65 correlation peers,
-  and lightweight pure-NumPy 5-feature L2 Logistic Regression meta-weights.
-- Writes compact `cache/quant_daily_cache.json` + rolling `cache/bhav_ats_history.json`
-  for Google Apps Script Option 1 raw pull into the hidden `Quant_Daily_Cache` sheet.
+- Warms NSE session cookies cleanly outside GAS cloud-IP tarpits.
+- Downloads official NSE index closes (ind_close_all), FII Participant OI + FII/DII cash,
+  combined MWPL%, UDiFF CM Bhavcopy (ISIN), sec_bhavdata_full (20d Avg_Trade_Size z-score),
+  fo_secban.csv, corporates-pit-gg (Pledge LTV stress), primary filings + bulk deals >= 25Cr,
+  and pre-open FO IEP / relative basis shock (preopen mode).
+- Discovers up to 15 dynamic non-core liquid NSE satellites (ADV >= 50Cr, non-ban, non-ETF).
+- Computes strictly T-1 causal Ardia-Guidotti-Kroencke (2024) EDGE spread, 20d Yang-Zhang vol,
+  14d opening Noise Area, and 20d >=0.65 correlation peers.
+- Holds Meta-L2 / Beta / AgACI at neutral priors until >=100 real intraday trades accumulate.
 """
 
 from __future__ import annotations
@@ -37,13 +37,6 @@ import requests
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "scripts"))
 
-from intraday_core.calibration import (
-    AgaciConformalTracker,
-    extract_5_meta_features,
-    fit_beta_calibration,
-    fit_meta_logistic,
-    predict_meta_proba,
-)
 from intraday_core.execution_model import edge_spread, yang_zhang_vol
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -52,18 +45,37 @@ CACHE_JSON_PATH = CACHE_DIR / "quant_daily_cache.json"
 ATS_HIST_PATH = CACHE_DIR / "bhav_ats_history.json"
 LOCAL_PKL_PATH = ROOT_DIR / "scripts" / "yf_v21_nse5m_cache.pkl"
 
-UNIVERSE_SYMBOLS = [
-    "TCS", "INFY", "HCLTECH", "TECHM", "WIPRO", "PERSISTENT", "COFORGE",
-    "HDFCBANK", "ICICIBANK", "SBIN", "AXISBANK", "KOTAKBANK", "INDUSINDBK",
-    "BAJFINANCE", "BAJAJFINSV", "CHOLAFIN", "SHRIRAMFIN",
-    "MARUTI", "M&M", "BAJAJ-AUTO", "EICHERMOT", "BHARATFORG", "ASHOKLEY",
-    "SUNPHARMA", "CIPLA", "DRREDDY", "DIVISLAB", "LUPIN", "MAXHEALTH", "AUROPHARMA",
-    "TATASTEEL", "HINDALCO", "JSWSTEEL", "VEDL", "NATIONALUM", "JINDALSTEL",
-    "RELIANCE", "ONGC", "NTPC", "POWERGRID", "COALINDIA", "TATAPOWER", "BPCL", "IOC", "GAIL",
-    "ITC", "HINDUNILVR", "TATACONSUM", "DABUR",
-    "DLF", "GODREJPROP", "LODHA",
-    "TRENT", "HAL", "BEL", "LT", "SIEMENS", "INDIGO", "ASIANPAINT",
-]
+CORE_SECTOR_MAP: Dict[str, str] = {
+    "TCS": "IT", "INFY": "IT", "HCLTECH": "IT", "TECHM": "IT", "WIPRO": "IT", "PERSISTENT": "IT", "COFORGE": "IT",
+    "HDFCBANK": "BANK", "ICICIBANK": "BANK", "SBIN": "BANK", "AXISBANK": "BANK", "KOTAKBANK": "BANK", "INDUSINDBK": "BANK",
+    "BAJFINANCE": "FIN", "BAJAJFINSV": "FIN", "CHOLAFIN": "FIN", "SHRIRAMFIN": "FIN", "SBILIFE": "FIN", "HDFCLIFE": "FIN",
+    "MARUTI": "AUTO", "M&M": "AUTO", "BAJAJ-AUTO": "AUTO", "EICHERMOT": "AUTO", "BHARATFORG": "AUTO", "ASHOKLEY": "AUTO",
+    "SUNPHARMA": "PHARMA", "CIPLA": "PHARMA", "DRREDDY": "PHARMA", "DIVISLAB": "PHARMA", "LUPIN": "PHARMA", "MAXHEALTH": "PHARMA", "AUROPHARMA": "PHARMA",
+    "TATASTEEL": "METAL", "HINDALCO": "METAL", "JSWSTEEL": "METAL", "VEDL": "METAL", "NATIONALUM": "METAL", "JINDALSTEL": "METAL", "SAIL": "METAL",
+    "RELIANCE": "ENERGY", "ONGC": "ENERGY", "NTPC": "ENERGY", "POWERGRID": "ENERGY", "COALINDIA": "ENERGY", "TATAPOWER": "ENERGY", "BPCL": "ENERGY", "IOC": "ENERGY", "GAIL": "ENERGY",
+    "ITC": "FMCG", "HINDUNILVR": "FMCG", "TATACONSUM": "FMCG", "DABUR": "FMCG", "NESTLEIND": "FMCG", "BRITANNIA": "FMCG", "GODREJCP": "FMCG",
+    "DLF": "REALTY", "GODREJPROP": "REALTY", "LODHA": "REALTY", "OBEROIRLTY": "REALTY", "PRESTIGE": "REALTY", "PHOENIXLTD": "REALTY",
+    "HAL": "CAP_GOODS", "BEL": "CAP_GOODS", "LT": "CAP_GOODS", "SIEMENS": "CAP_GOODS",
+    "TRENT": "CONSUMER", "ASIANPAINT": "CONSUMER",
+    "INDIGO": "AVIATION",
+}
+
+UNIVERSE_SYMBOLS = list(CORE_SECTOR_MAP.keys())
+
+NSE_INDEX_NAME_TO_TICKER: Dict[str, str] = {
+    "NIFTY 50": "^NSEI",
+    "NIFTY BANK": "^NSEBANK",
+    "NIFTY MIDCAP 50": "^NSEMDCP50",
+    "NIFTY FINANCIAL SERVICES": "^CNXFIN",
+    "NIFTY IT": "^CNXIT",
+    "NIFTY AUTO": "^CNXAUTO",
+    "NIFTY PHARMA": "^CNXPHARMA",
+    "NIFTY METAL": "^CNXMETAL",
+    "NIFTY ENERGY": "^CNXENERGY",
+    "NIFTY FMCG": "^CNXFMCG",
+    "NIFTY REALTY": "^CNXREALTY",
+    "INDIA VIX": "^INDIAVIX",
+}
 
 HEADERS_NSE = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -78,21 +90,25 @@ COMPANY_ALIAS_TO_SYM = {
     "HDFC BANK": "HDFCBANK", "ICICI BANK": "ICICIBANK", "STATE BANK OF INDIA": "SBIN",
     "AXIS BANK": "AXISBANK", "KOTAK MAHINDRA BANK": "KOTAKBANK", "INDUSIND BANK": "INDUSINDBK",
     "BAJAJ FINANCE": "BAJFINANCE", "BAJAJ FINSERV": "BAJAJFINSV", "CHOLAMANDALAM": "CHOLAFIN",
-    "SHRIRAM FINANCE": "SHRIRAMFIN", "MARUTI SUZUKI": "MARUTI", "MAHINDRA & MAHINDRA": "M&M",
-    "MAHINDRA AND MAHINDRA": "M&M", "BAJAJ AUTO": "BAJAJ-AUTO", "EICHER MOTORS": "EICHERMOT",
-    "BHARAT FORGE": "BHARATFORG", "ASHOK LEYLAND": "ASHOKLEY", "SUN PHARMACEUTICAL": "SUNPHARMA",
-    "CIPLA": "CIPLA", "DR. REDDY": "DRREDDY", "DR REDDY": "DRREDDY", "DIVI'S LABORATORIES": "DIVISLAB",
+    "SHRIRAM FINANCE": "SHRIRAMFIN", "SBI LIFE": "SBILIFE", "HDFC LIFE": "HDFCLIFE",
+    "MARUTI SUZUKI": "MARUTI", "MAHINDRA & MAHINDRA": "M&M", "MAHINDRA AND MAHINDRA": "M&M",
+    "BAJAJ AUTO": "BAJAJ-AUTO", "EICHER MOTORS": "EICHERMOT", "BHARAT FORGE": "BHARATFORG",
+    "ASHOK LEYLAND": "ASHOKLEY", "SUN PHARMACEUTICAL": "SUNPHARMA", "CIPLA": "CIPLA",
+    "DR. REDDY": "DRREDDY", "DR REDDY": "DRREDDY", "DIVI'S LABORATORIES": "DIVISLAB",
     "LUPIN": "LUPIN", "MAX HEALTHCARE": "MAXHEALTH", "AUROBINDO PHARMA": "AUROPHARMA",
     "TATA STEEL": "TATASTEEL", "HINDALCO": "HINDALCO", "JSW STEEL": "JSWSTEEL",
     "VEDANTA": "VEDL", "NATIONAL ALUMINIUM": "NATIONALUM", "JINDAL STEEL": "JINDALSTEL",
-    "RELIANCE INDUSTRIES": "RELIANCE", "OIL AND NATURAL GAS": "ONGC", "NTPC": "NTPC",
-    "POWER GRID": "POWERGRID", "COAL INDIA": "COALINDIA", "TATA POWER": "TATAPOWER",
-    "BHARAT PETROLEUM": "BPCL", "INDIAN OIL CORPORATION": "IOC", "GAIL (INDIA)": "GAIL",
-    "ITC LIMITED": "ITC", "HINDUSTAN UNILEVER": "HINDUNILVR", "TATA CONSUMER": "TATACONSUM",
-    "DABUR INDIA": "DABUR", "DLF LIMITED": "DLF", "GODREJ PROPERTIES": "GODREJPROP",
-    "MACROTECH DEVELOPERS": "LODHA", "TRENT LIMITED": "TRENT", "HINDUSTAN AERONAUTICS": "HAL",
-    "BHARAT ELECTRONICS": "BEL", "LARSEN & TOUBRO": "LT", "LARSEN AND TOUBRO": "LT",
-    "SIEMENS": "SIEMENS", "INTERGLOBE AVIATION": "INDIGO", "ASIAN PAINTS": "ASIANPAINT",
+    "STEEL AUTHORITY OF INDIA": "SAIL", "RELIANCE INDUSTRIES": "RELIANCE",
+    "OIL AND NATURAL GAS": "ONGC", "NTPC": "NTPC", "POWER GRID": "POWERGRID",
+    "COAL INDIA": "COALINDIA", "TATA POWER": "TATAPOWER", "BHARAT PETROLEUM": "BPCL",
+    "INDIAN OIL CORPORATION": "IOC", "GAIL (INDIA)": "GAIL", "ITC LIMITED": "ITC",
+    "HINDUSTAN UNILEVER": "HINDUNILVR", "TATA CONSUMER": "TATACONSUM", "DABUR INDIA": "DABUR",
+    "NESTLE INDIA": "NESTLEIND", "BRITANNIA": "BRITANNIA", "GODREJ CONSUMER": "GODREJCP",
+    "DLF LIMITED": "DLF", "GODREJ PROPERTIES": "GODREJPROP", "MACROTECH DEVELOPERS": "LODHA",
+    "OBEROI REALTY": "OBEROIRLTY", "PRESTIGE ESTATES": "PRESTIGE", "PHOENIX MILLS": "PHOENIXLTD",
+    "TRENT LIMITED": "TRENT", "HINDUSTAN AERONAUTICS": "HAL", "BHARAT ELECTRONICS": "BEL",
+    "LARSEN & TOUBRO": "LT", "LARSEN AND TOUBRO": "LT", "SIEMENS": "SIEMENS",
+    "INTERGLOBE AVIATION": "INDIGO", "ASIAN PAINTS": "ASIANPAINT",
 }
 
 HIGH_SIGNAL_FILING_RX = re.compile(
@@ -103,6 +119,7 @@ NOISE_FILING_RX = re.compile(
     r"(mutual fund|interval fund|declaration of nav|idcw|exchange traded fund|\betf\b|\bfmp\b|scheme information|nfo)",
     re.I,
 )
+ETF_SYMBOL_RX = re.compile(r"(BEES|ETF|LIQUID|GOLD|SILVER|NIFTY|SENSEX|GILT|IETF|CASE)$", re.I)
 
 
 def build_nse_session(timeout: int = 15) -> requests.Session:
@@ -148,6 +165,149 @@ def fetch_latest_sec_bhav(s: requests.Session, ref_date: datetime, lookback_days
         except Exception:
             continue
     return None, {}
+
+
+def fetch_official_index_closes(
+    s: requests.Session,
+    ref_date: datetime,
+    cutoff_date: str,
+    offline: bool = False,
+    lookback_days: int = 7,
+) -> Dict[str, float]:
+    """Strictly T-1 official NSE index closing prices (fixes Yahoo 5m truncation bias)."""
+    out: Dict[str, float] = {}
+    if not offline:
+        for delta in range(0, lookback_days + 1):
+            d = ref_date - timedelta(days=delta)
+            d_str = d.strftime("%Y-%m-%d")
+            if d.weekday() >= 5 or d_str >= cutoff_date:
+                continue
+            ddmmyyyy = d.strftime("%d%m%Y")
+            url = f"https://nsearchives.nseindia.com/content/indices/ind_close_all_{ddmmyyyy}.csv"
+            try:
+                r = s.get(url, timeout=12)
+                if r.status_code != 200 or "Index Name" not in r.text[:250]:
+                    continue
+                for row in csv.DictReader(io.StringIO(r.text)):
+                    idx_name = str(row.get("Index Name", "")).strip().upper()
+                    ticker = NSE_INDEX_NAME_TO_TICKER.get(idx_name)
+                    if not ticker:
+                        continue
+                    raw_c = str(row.get("Closing Index Value", "")).replace(",", "").strip()
+                    if raw_c and raw_c not in ("-", "NA"):
+                        val = float(raw_c)
+                        if val > 0:
+                            out[ticker] = round(val, 2)
+                if "^NSEI" in out:
+                    break
+            except Exception:
+                continue
+
+        missing = [t for t in NSE_INDEX_NAME_TO_TICKER.values() if t not in out]
+        if missing:
+            try:
+                import yfinance as yf
+                dl = yf.download(missing, period="10d", interval="1d", group_by="ticker", progress=False, threads=True)
+                for t in missing:
+                    try:
+                        sub = dl[t] if len(missing) > 1 else dl
+                        sub = sub.dropna(subset=["Close"])
+                        sub = sub[sub.index.strftime("%Y-%m-%d") < cutoff_date]
+                        if not sub.empty:
+                            val = float(sub["Close"].iloc[-1])
+                            if val > 0:
+                                out[t] = round(val, 2)
+                    except Exception:
+                        continue
+            except Exception:
+                pass
+    return out
+
+
+def fetch_fii_flows(s: requests.Session, ref_date: datetime, cutoff_date: str, lookback_days: int = 7) -> Dict[str, Any]:
+    """Fetch official NSE FII Index Futures Long% + FII cash net crores outside GAS IP tarpits."""
+    fii_net_cr = 0.0
+    long_pct: Optional[float] = None
+    sources: List[str] = []
+
+    for delta in range(0, lookback_days + 1):
+        d = ref_date - timedelta(days=delta)
+        d_str = d.strftime("%Y-%m-%d")
+        if d.weekday() >= 5 or d_str >= cutoff_date:
+            continue
+        ddmmyyyy = d.strftime("%d%m%Y")
+        url = f"https://nsearchives.nseindia.com/content/nsccl/fao_participant_oi_{ddmmyyyy}.csv"
+        try:
+            r = s.get(url, timeout=12)
+            if r.status_code != 200 or "Future Index Long" not in r.text[:400]:
+                continue
+            for line in r.text.splitlines():
+                if re.match(r"^\s*FII\b", line, re.I):
+                    cols = [c.strip().replace(",", "") for c in line.split(",")]
+                    fut_l = max(0.0, float(cols[1] or 0))
+                    fut_s = max(0.0, float(cols[2] or 0))
+                    if (fut_l + fut_s) > 0:
+                        long_pct = round(fut_l / (fut_l + fut_s), 4)
+                        sources.append(f"PART_OI_{ddmmyyyy}")
+                    break
+            if long_pct is not None:
+                break
+        except Exception:
+            continue
+
+    try:
+        r_cash = s.get("https://www.nseindia.com/api/fiidiiTradeReact", timeout=10)
+        if r_cash.status_code == 200:
+            arr = r_cash.json()
+            if isinstance(arr, list):
+                for item in arr:
+                    if isinstance(item, dict) and "FII" in str(item.get("category", "")).upper():
+                        fii_net_cr = round(float(str(item.get("netValue", 0)).replace(",", "") or 0), 2)
+                        sources.append("FIIDII_CASH")
+                        break
+    except Exception:
+        pass
+
+    if fii_net_cr == 0.0 and long_pct is not None:
+        fii_net_cr = round((long_pct - 0.50) * 4000.0, 2)
+
+    return {
+        "fii_net_cr": fii_net_cr,
+        "long_pct": long_pct,
+        "source": "+".join(sources) if sources else "DEFAULT_0",
+    }
+
+
+def fetch_mwpl_map(s: requests.Session, ref_date: datetime, cutoff_date: str, lookback_days: int = 7) -> Dict[str, float]:
+    """Fetch NSE combined OI / MWPL % for F&O stocks (protects shorts from >=88% ban-zone traps)."""
+    out: Dict[str, float] = {}
+    for delta in range(0, lookback_days + 1):
+        d = ref_date - timedelta(days=delta)
+        d_str = d.strftime("%Y-%m-%d")
+        if d.weekday() >= 5 or d_str >= cutoff_date:
+            continue
+        ddmmyyyy = d.strftime("%d%m%Y")
+        url = f"https://nsearchives.nseindia.com/archives/nsccl/mwpl/combineoi_{ddmmyyyy}.csv"
+        try:
+            r = s.get(url, timeout=12)
+            if r.status_code != 200 or "MWPL" not in r.text[:300].upper():
+                continue
+            for row in csv.DictReader(io.StringIO(r.text)):
+                sym = str(row.get("NSE Symbol", row.get("Symbol", row.get("SYMBOL", "")))).strip().upper()
+                if not sym:
+                    continue
+                try:
+                    mwpl = float(str(row.get("MWPL", "0")).replace(",", "").strip() or 0)
+                    oi = float(str(row.get("Open Interest", row.get("Combined Open Interest", "0"))).replace(",", "").strip() or 0)
+                except Exception:
+                    continue
+                if mwpl > 0:
+                    out[sym] = round((oi / mwpl) * 100.0, 2)
+            if out:
+                break
+        except Exception:
+            continue
+    return out
 
 
 def fetch_latest_udiff_isin(s: requests.Session, ref_date: datetime, lookback_days: int = 7) -> Dict[str, str]:
@@ -237,6 +397,10 @@ def fetch_preopen_fo(s: requests.Session) -> Dict[str, Dict[str, float]]:
             iep = float(md.get("iep", md.get("lastPrice", 0)) or 0)
             p_chg = float(md.get("pChange", 0) or 0)
             out[sym] = {"iep": round(iep, 2), "gap_pct": round(p_chg, 3)}
+        if out:
+            med_gap = float(np.median([v["gap_pct"] for v in out.values()]))
+            for v in out.values():
+                v["basis_shock_bps"] = round((v["gap_pct"] - med_gap) * 100.0, 1)
     except Exception:
         pass
     return out
@@ -270,8 +434,6 @@ def parse_nse_rss_items(xml_text: str, source_tag: str, symbols_set: set[str]) -
         link = (it.findtext("link") or "").strip()
         pub = (it.findtext("pubDate") or "").strip()
         sym = _match_symbol(title, desc, symbols_set)
-        if not sym and not HIGH_SIGNAL_FILING_RX.search(f"{title} {desc}"):
-            continue
         if not sym:
             continue
         events.append({
@@ -302,7 +464,7 @@ def parse_bulk_deals_25cr(csv_text: str, symbols_set: set[str], min_cr: float = 
         notional_cr = (qty * px) / 1e7
         if notional_cr < min_cr:
             continue
-        if symbols_set and sym not in symbols_set and notional_cr < 100.0:
+        if symbols_set and sym not in symbols_set and notional_cr < 50.0:
             continue
         side = str(row.get("Buy/Sell", "")).strip().upper()
         client = str(row.get("Client Name", "")).strip()[:60]
@@ -385,7 +547,6 @@ def harvest_primary_filings(s: requests.Session, symbols: List[str], limit: int 
     except Exception:
         pass
 
-    # Enrich top XBRL links on high-signal announcement matches cleanly
     xbrl_fetches = 0
     for ev in events:
         if ev.get("link") and xbrl_fetches < 6 and HIGH_SIGNAL_FILING_RX.search(ev["title"] + " " + ev["excerpt"]):
@@ -406,6 +567,36 @@ def harvest_primary_filings(s: requests.Session, symbols: List[str], limit: int 
         if len(deduped) >= limit:
             break
     return deduped
+
+
+def select_dynamic_satellites(
+    bhav_today: Dict[str, Dict[str, float]],
+    catalyst_events: List[Dict[str, Any]],
+    ban_set: set[str],
+    core_set: set[str],
+    max_sat: int = 15,
+) -> List[str]:
+    """Select up to 15 liquid non-core NSE EQ movers (turnover >= 50Cr, non-ban, non-ETF)."""
+    if not bhav_today:
+        return []
+    filing_syms = {str(e.get("sym", "")).upper() for e in catalyst_events if e.get("sym")}
+    scored: List[Tuple[float, str]] = []
+    for sym, st in bhav_today.items():
+        if sym in core_set or sym in ban_set or not re.match(r"^[A-Z0-9&-]{2,16}$", sym):
+            continue
+        if ETF_SYMBOL_RX.search(sym):
+            continue
+        close = float(st.get("close", 0.0))
+        qty = float(st.get("qty", 0.0))
+        trades = float(st.get("trades", 0.0))
+        ats = float(st.get("ats", 0.0))
+        turnover_cr = (close * qty) / 1e7
+        if close < 150.0 or close > 15000.0 or turnover_cr < 50.0 or trades < 3000:
+            continue
+        score = (1000.0 if sym in filing_syms else 0.0) + min(500.0, turnover_cr) + min(250.0, ats * 0.4)
+        scored.append((score, sym))
+    scored.sort(key=lambda x: -x[0])
+    return [sym for _, sym in scored[:max_sat]]
 
 
 def load_daily_and_5m_history(
@@ -557,30 +748,38 @@ def build_quant_daily_cache(
     fo_ban: List[str] = []
     pledge_map: Dict[str, float] = {}
     preopen_map: Dict[str, Dict[str, float]] = {}
+    mwpl_map: Dict[str, float] = {}
+    official_index_prev_close: Dict[str, float] = {}
+    fii_data: Dict[str, Any] = {"fii_net_cr": 0.0, "long_pct": None, "source": "OFFLINE"}
     catalyst_events: List[Dict[str, Any]] = []
     bhav_date: Optional[str] = None
     bhav_today: Dict[str, Dict[str, float]] = {}
+    sat_symbols: List[str] = []
 
+    core_set = set(UNIVERSE_SYMBOLS)
     if not offline:
         sess = build_nse_session()
         bhav_date, bhav_today = fetch_latest_sec_bhav(sess, now_ist)
+        official_index_prev_close = fetch_official_index_closes(sess, now_ist, cutoff_date=as_of_date, offline=False)
+        fii_data = fetch_fii_flows(sess, now_ist, cutoff_date=as_of_date)
+        mwpl_map = fetch_mwpl_map(sess, now_ist, cutoff_date=as_of_date)
         isin_map = fetch_latest_udiff_isin(sess, now_ist)
         fo_ban = fetch_fo_ban(sess)
         pledge_map = fetch_pledge_map(sess)
         catalyst_events = harvest_primary_filings(sess, UNIVERSE_SYMBOLS, limit=20)
+        sat_symbols = select_dynamic_satellites(bhav_today, catalyst_events, set(fo_ban), core_set, max_sat=15)
         if mode == "preopen":
             preopen_map = fetch_preopen_fo(sess)
+        active_set = core_set | set(sat_symbols)
         if bhav_date and bhav_today:
-            ats_hist[bhav_date] = {sym: round(v["ats"], 2) for sym, v in bhav_today.items() if sym in UNIVERSE_SYMBOLS}
-            # Keep trailing 25 trading dates compactly
+            ats_hist[bhav_date] = {sym: round(v["ats"], 2) for sym, v in bhav_today.items() if sym in active_set}
             keep_dates = sorted(ats_hist.keys())[-25:]
             ats_hist = {d: ats_hist[d] for d in keep_dates}
             ATS_HIST_PATH.write_text(json.dumps(ats_hist, indent=2), encoding="utf-8")
 
-    # Strictly < as_of_date to prevent lookahead leakage on backtests / live premarket
-    daily_map, bars5_map = load_daily_and_5m_history(UNIVERSE_SYMBOLS, cutoff_date=as_of_date, offline=offline)
+    all_symbols = UNIVERSE_SYMBOLS + [s for s in sat_symbols if s not in core_set]
+    daily_map, bars5_map = load_daily_and_5m_history(all_symbols, cutoff_date=as_of_date, offline=offline)
 
-    # 20d pairwise return correlation matrix (for 0.65 same-direction slot veto; filter unadjusted split jumps)
     ret_series: Dict[str, pd.Series] = {}
     for sym, df1 in daily_map.items():
         if len(df1) >= 21:
@@ -601,12 +800,9 @@ def build_quant_daily_cache(
             corr_peers[sym] = peers[:5]
 
     stocks_rows: List[Dict[str, Any]] = []
-    meta_X: List[List[float]] = []
-    meta_y: List[int] = []
-    agaci_obs: List[float] = []
     ban_set = set(fo_ban)
 
-    for sym in UNIVERSE_SYMBOLS:
+    for sym in all_symbols:
         df1 = daily_map.get(sym)
         df5 = bars5_map.get(sym)
         if df1 is None or len(df1) < 5:
@@ -617,7 +813,6 @@ def build_quant_daily_cache(
         if not math.isfinite(yz_20):
             yz_20 = 0.0
 
-        # Use last 40 5m bars (strictly < as_of_date) if available, else 20d daily OHLC EDGE
         s_edge = float("nan")
         if df5 is not None and len(df5) >= 20:
             sub5 = df5.tail(40)
@@ -628,7 +823,6 @@ def build_quant_daily_cache(
         if not math.isfinite(s_edge):
             s_edge = 0.0
 
-        # 20d Avg_Trade_Size z-score (fallback to cross-day volume z-score when bhav history warming)
         ats_vals = [ats_hist[d].get(sym) for d in sorted(ats_hist.keys())[-21:] if sym in ats_hist[d]]
         if len(ats_vals) >= 6:
             mu_a = float(np.mean(ats_vals[:-1]))
@@ -641,7 +835,6 @@ def build_quant_daily_cache(
         else:
             ats_z = 0.0
 
-        # Pledge LTV stress flag: guard unadjusted split drops in 52w High vs Close
         last_close = float(df1["Close"].iloc[-1])
         df1_tail25 = df1.tail(25)
         adj_ratios = (df1_tail25["Open"] / df1_tail25["Close"].shift(1)).dropna()
@@ -658,18 +851,9 @@ def build_quant_daily_cache(
 
         noise_14 = compute_noise_area_14d(df5, df1)
         pre = preopen_map.get(sym, {})
-        prev_ret = float((df1["Close"].iloc[-1] / df1["Close"].iloc[-2] - 1.0) * 100.0) if len(df1) >= 2 else 0.0
-        if len(df1) >= 25:
-            # Causal 1-day-lagged proxy sample for light L2 + Beta/AgACI shadow calibration
-            r_prev = float(df1["Close"].iloc[-2] / df1["Close"].iloc[-3] - 1.0)
-            r_intraday = float(df1["Close"].iloc[-1] / df1["Open"].iloc[-1] - 1.0)
-            r_target = 1 if r_intraday > 0.004 else 0
-            r_norm = (r_intraday / max(0.008, yz_20 * 0.5)) if yz_20 > 0 else 0.0
-            meta_X.append(extract_5_meta_features(1.5, yz_20 * 100.0, s_edge * 10000.0, ats_z, r_prev * 100.0))
-            meta_y.append(r_target)
-            agaci_obs.append(round(r_norm, 3))
-
         adv_inr_val = float((df1["Close"].tail(20) * df1["Volume"].tail(20)).mean()) if ("Volume" in df1.columns and len(df1) >= 20) else 5e8
+        mwpl_val = float(mwpl_map.get(sym, 95.0 if sym in ban_set else 0.0))
+
         stocks_rows.append({
             "Symbol": sym,
             "ISIN": isin_map.get(sym, ""),
@@ -680,27 +864,33 @@ def build_quant_daily_cache(
             "Pledge_LTV_Flag": pledge_flag,
             "FO_Ban": sym in ban_set,
             "PreOpen_IEP": float(pre.get("iep", 0.0)),
-            "PreOpen_Gap_pct": float(pre.get("gap_pct", round(prev_ret * 0.0, 3))),
+            "PreOpen_Gap_pct": float(pre.get("gap_pct", 0.0)),
             "Corr_Peers_065": ",".join(corr_peers.get(sym, [])),
-            "Sector": str(pre.get("sector", "GENERAL")),
-            "MWPL_Pct": float(pre.get("mwpl_pct", 0.0)),
+            "Sector": CORE_SECTOR_MAP.get(sym, "SATELLITE"),
+            "MWPL_Pct": round(mwpl_val, 2),
             "ADV_INR": round(adv_inr_val, 2),
             "PreOpen_Basis_Shock_bps": float(pre.get("basis_shock_bps", 0.0)),
             "Updated_IST": now_ist.strftime("%Y-%m-%d %H:%M:%S"),
         })
 
-    X_mat = np.asarray(meta_X, dtype=float)
-    y_vec = np.asarray(meta_y, dtype=float)
-    model_params = fit_meta_logistic(X_mat, y_vec, l2=2.5)
-    p_in = predict_meta_proba(X_mat, model_params) if len(X_mat) > 0 else np.asarray([])
-    beta_params = fit_beta_calibration(p_in, y_vec, prior_strength=25.0)
-    agaci_tracker = AgaciConformalTracker(alpha=0.20)
-    center_r = round(float(np.median(agaci_obs)), 3) if agaci_obs else 0.0
-    for val_r in agaci_obs:
-        agaci_tracker.update(val_r, center=center_r)
-    agaci_summary = agaci_tracker.summary()
-    agaci_summary["center_r"] = center_r
-    base_rate_val = round(float(np.mean(y_vec)), 4) if len(y_vec) > 0 else 0.5
+    # Hold Meta-L2 / Beta / AgACI strictly at neutral priors until >=100 real intraday trades accumulate
+    neutral_l2 = {
+        "weights": [0.0, 0.0, 0.0, 0.0, 0.0],
+        "intercept": 0.0,
+        "means": [1.5, 2.0, 4.0, 0.0, 0.0],
+        "stds": [1.0, 1.0, 1.0, 1.0, 1.0],
+        "sample_n": 0,
+        "status": "NEUTRAL_WARMUP",
+    }
+    neutral_beta = {"a": 1.0, "b": 1.0, "c": 0.0, "sample_n": 0, "status": "NEUTRAL_IDENTITY"}
+    neutral_agaci = {
+        "alpha": 0.20,
+        "center_r": 0.45,
+        "radius_r": 1.50,
+        "target_cov": 0.80,
+        "emp_cov": 0.80,
+        "status": "NEUTRAL_WARMUP",
+    }
 
     payload = {
         "schema_version": "v22.0",
@@ -711,12 +901,14 @@ def build_quant_daily_cache(
         "fo_ban": fo_ban,
         "catalyst_events": catalyst_events,
         "model_params": {
-            "l2_logistic": model_params,
-            "beta_calibration": beta_params,
-            "agaci": agaci_summary,
+            "l2_logistic": neutral_l2,
+            "beta_calibration": neutral_beta,
+            "agaci": neutral_agaci,
             "idx_rel_scale": 0.85,
-            "base_rate": base_rate_val,
+            "base_rate": 0.50,
             "base_shrink": 0.20,
+            "official_index_prev_close": official_index_prev_close,
+            "fii_data": fii_data,
         },
         "stocks": stocks_rows,
     }
@@ -734,7 +926,8 @@ def main() -> None:
     args = parser.parse_args()
 
     out = build_quant_daily_cache(mode=args.mode, offline=args.offline, as_of_date=args.as_of_date)
-    print(f"Quant Factory OK | mode={out['mode']} | as_of={out['as_of_date']} | stocks={len(out['stocks'])} | size_bytes={CACHE_JSON_PATH.stat().st_size}")
+    idx_cnt = len(out["model_params"].get("official_index_prev_close", {}))
+    print(f"Quant Factory OK | mode={out['mode']} | as_of={out['as_of_date']} | stocks={len(out['stocks'])} | idx_closes={idx_cnt} | size_bytes={CACHE_JSON_PATH.stat().st_size}")
 
 
 if __name__ == "__main__":
