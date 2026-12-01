@@ -1,0 +1,554 @@
+﻿const assert = require("assert");
+const engine = require("../Code.gs");
+const contract = require("../Contract_And_Tests.gs");
+
+function colToIdx(letters) {
+  let n = 0;
+  for (let i = 0; i < letters.length; i++) n = n * 26 + (letters.charCodeAt(i) - 64);
+  return n - 1;
+}
+
+function parseA1(a1) {
+  const m = String(a1).match(/^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/i);
+  if (!m) throw new Error("Bad A1: " + a1);
+  const c1 = colToIdx(m[1].toUpperCase()), r1 = parseInt(m[2], 10) - 1;
+  const c2 = m[3] ? colToIdx(m[3].toUpperCase()) : c1;
+  const r2 = m[4] ? parseInt(m[4], 10) - 1 : r1;
+  return { r1, c1, r2, c2 };
+}
+
+class MockSheet {
+  constructor(name) {
+    this.name = name;
+    this.grid = [];
+    this.formats = {};
+    this.hidden = false;
+    this.maxCols = 30;
+  }
+  getName() { return this.name; }
+  getLastRow() {
+    for (let r = this.grid.length - 1; r >= 0; r--) {
+      if (this.grid[r] && this.grid[r].some(v => v !== "" && v !== null && v !== undefined)) return r + 1;
+    }
+    return 0;
+  }
+  getLastColumn() {
+    let m = 0;
+    for (const row of this.grid) if (row && row.length > m) m = row.length;
+    return m;
+  }
+  getMaxColumns() { return Math.max(this.maxCols, this.getLastColumn()); }
+  insertColumnsAfter(pos, count) { this.maxCols = Math.max(this.maxCols, pos + count); }
+  setFrozenRows() {}
+  isSheetHidden() { return this.hidden; }
+  hideSheet() { this.hidden = true; }
+  appendRow(arr) {
+    const r = this.getLastRow();
+    this.grid[r] = arr.slice();
+  }
+  deleteRow(rowNum) { this.grid.splice(rowNum - 1, 1); }
+  _ensure(r, c) {
+    while (this.grid.length <= r) this.grid.push([]);
+    while (this.grid[r].length <= c) this.grid[r].push("");
+  }
+  getRange(a, b, c, d) {
+    let r1, c1, nr, nc;
+    if (typeof a === "string") {
+      const p = parseA1(a);
+      r1 = p.r1; c1 = p.c1; nr = p.r2 - p.r1 + 1; nc = p.c2 - p.c1 + 1;
+    } else {
+      r1 = a - 1; c1 = b - 1; nr = c || 1; nc = d || 1;
+    }
+    const self = this;
+    return {
+      getValues() {
+        const out = [];
+        for (let r = 0; r < nr; r++) {
+          const row = [];
+          for (let k = 0; k < nc; k++) {
+            const v = (self.grid[r1 + r] && self.grid[r1 + r][c1 + k] !== undefined) ? self.grid[r1 + r][c1 + k] : "";
+            row.push(v);
+          }
+          out.push(row);
+        }
+        return out;
+      },
+      getDisplayValues() { return this.getValues().map(row => row.map(v => String(v === null || v === undefined ? "" : v))); },
+      getValue() { return this.getValues()[0][0]; },
+      setValues(vals) {
+        for (let r = 0; r < vals.length; r++) {
+          for (let k = 0; k < vals[r].length; k++) {
+            self._ensure(r1 + r, c1 + k);
+            self.grid[r1 + r][c1 + k] = vals[r][k];
+          }
+        }
+      },
+      setValue(v) { self._ensure(r1, c1); self.grid[r1][c1] = v; },
+      setFormula(f) { self._ensure(r1, c1); self.grid[r1][c1] = f; },
+      getFormula() { const v = this.getValue(); return String(v).startsWith("=") ? String(v) : ""; },
+      clearContent() {
+        for (let r = 0; r < nr; r++) for (let k = 0; k < nc; k++) { self._ensure(r1 + r, c1 + k); self.grid[r1 + r][c1 + k] = ""; }
+      },
+      setNumberFormat(fmt) { self.formats[c1 + 1] = fmt; },
+      setDataValidation() {}
+    };
+  }
+}
+
+function installMockEnv(opts) {
+  const o = opts || {};
+  const sheets = new Map();
+  function mk(name) { const s = new MockSheet(name); sheets.set(name, s); return s; }
+
+  const dash = mk("Portfolio_Dashboard");
+  dash.getRange("A1").setValue("NSE Rs 1,00,000 INTRADAY APEX 5X (v22.0)");
+  dash.getRange("A5:M5").setValues([[100000, 100000, 0, 0, 0, 0, 0, 0, 26000, o.engineMode || "AUTO_LIVE", "TWO_WAY_LONG_SHORT", "5X_MAX", "TREND_FULL"]]);
+  dash.getRange("F14:H14").setValues([["Entry AI Audits (P1/P2)", "=AI_Alpha_Scorecard!B2", "Old"]]);
+
+  const tick = mk("Active_Trade_Tickets");
+  tick.getRange(4, 1, 1, contract.TAB_SCHEMAS.Active_Trade_Tickets.required.length).setValues([contract.TAB_SCHEMAS.Active_Trade_Tickets.required]);
+
+  const led = mk("Audited_Ledger_and_Friction");
+  led.getRange(4, 1, 1, contract.TAB_SCHEMAS.Audited_Ledger_and_Friction.required.length).setValues([contract.TAB_SCHEMAS.Audited_Ledger_and_Friction.required]);
+
+  const mat = mk("Opportunity_Rotation_Matrix");
+  mat.getRange(4, 1, 1, contract.TAB_SCHEMAS.Opportunity_Rotation_Matrix.required.length).setValues([contract.TAB_SCHEMAS.Opportunity_Rotation_Matrix.required]);
+
+  const th = mk("Pre_Market_Thesis");
+  th.getRange(10, 1, 1, contract.TAB_SCHEMAS.Pre_Market_Thesis.required.length).setValues([contract.TAB_SCHEMAS.Pre_Market_Thesis.required]);
+
+  const veto = mk("AI_Veto_Audit_Log");
+  veto.getRange(1, 1, 1, contract.TAB_SCHEMAS.AI_Veto_Audit_Log.required.length).setValues([contract.TAB_SCHEMAS.AI_Veto_Audit_Log.required]);
+
+  const jrn = mk("Daily_Session_Journal");
+  jrn.getRange(1, 1, 1, contract.TAB_SCHEMAS.Daily_Session_Journal.required.length).setValues([contract.TAB_SCHEMAS.Daily_Session_Journal.required]);
+
+  const st = mk("_STATE_STORE");
+  st.getRange(1, 1, 1, 3).setValues([["State_Key", "Json_Payload", "Updated_IST"]]);
+  st.hidden = true;
+
+  const qc = mk("Quant_Daily_Cache");
+  qc.getRange(1, 1, 1, 16).setValues([contract.TAB_SCHEMAS.Quant_Daily_Cache.required]);
+  qc.getRange(1, 18, 1, 3).setValues([["Model_Params_Key", "Value", "Notes"]]);
+  qc.hidden = true;
+
+  const ss = {
+    getId: () => "mock_ss_v23",
+    getSheetByName: n => sheets.get(n) || null,
+    insertSheet: n => mk(n),
+    deleteSheet: s => sheets.delete(s.getName()),
+    toast: () => {}
+  };
+
+  const propStore = Object.assign({
+    V21_SYS_STATE: JSON.stringify({ date: "2026-12-01" }),
+    V21_ACTIVE_WM: "{}",
+    V21_AI_RPD_STATE: '{"date":"","counts":{}}',
+    V21_THESIS_STATE: "{}"
+  }, o.initialProps || {});
+  const props = {
+    getProperty: k => (Object.prototype.hasOwnProperty.call(propStore, k) ? propStore[k] : null),
+    setProperty: (k, v) => { propStore[k] = String(v); },
+    deleteProperty: k => { delete propStore[k]; },
+    getProperties: () => Object.assign({}, propStore)
+  };
+
+  const cacheStore = {};
+  const cache = {
+    get: k => (Object.prototype.hasOwnProperty.call(cacheStore, k) ? cacheStore[k] : null),
+    put: (k, v) => { cacheStore[k] = String(v); },
+    remove: k => { delete cacheStore[k]; },
+    removeAll: arr => (arr || []).forEach(k => delete cacheStore[k])
+  };
+
+  const logs = [];
+  let httpRouter = () => ({ code: 200, body: "{}" });
+  const prevGlobals = {
+    SpreadsheetApp: globalThis.SpreadsheetApp,
+    PropertiesService: globalThis.PropertiesService,
+    CacheService: globalThis.CacheService,
+    LockService: globalThis.LockService,
+    UrlFetchApp: globalThis.UrlFetchApp,
+    Logger: globalThis.Logger,
+    ScriptApp: globalThis.ScriptApp
+  };
+
+  globalThis.SpreadsheetApp = {
+    getActiveSpreadsheet: () => ss,
+    flush: () => {},
+    newDataValidation: () => ({ requireValueInList: () => ({ build: () => ({}) }) })
+  };
+  globalThis.PropertiesService = { getScriptProperties: () => props };
+  globalThis.CacheService = { getScriptCache: () => cache };
+  globalThis.LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) };
+  globalThis.Logger = { log: msg => logs.push(String(msg)) };
+  globalThis.ScriptApp = {
+    getProjectTriggers: () => [],
+    deleteTrigger: () => {},
+    newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => {} }), everyDays: () => ({ atHour: () => ({ nearMinute: () => ({ inTimezone: () => ({ create: () => {} }) }) }) }) }) })
+  };
+  globalThis.UrlFetchApp = {
+    fetch: (url, opts) => {
+      const r = httpRouter(url, opts || {});
+      if (r instanceof Error) throw r;
+      return { getResponseCode: () => r.code, getContentText: () => r.body };
+    },
+    fetchAll: reqs => reqs.map(req => globalThis.UrlFetchApp.fetch(req.url, req))
+  };
+
+  return {
+    ss, props, cache, logs, sheets,
+    setHttpRouter: fn => { httpRouter = fn; },
+    restore: () => Object.keys(prevGlobals).forEach(k => { globalThis[k] = prevGlobals[k]; })
+  };
+}
+
+function build5mBars(dateStr, basePx, fn, count, prevDayDate, prevBasePx) {
+  const out = [];
+  const pDate = prevDayDate || "2026-11-30";
+  const pBase = prevBasePx || basePx;
+  const pStart = Math.floor(Date.parse(pDate + "T09:15:00+05:30") / 1000);
+  for (let i = 0; i < 30; i++) {
+    const mins = 555 + i * 5;
+    out.push({ ts: pStart + i * 300, dateStr: pDate, minutesIst: mins, o: pBase, h: pBase + 3, l: pBase - 3, c: pBase, v: 100000 });
+  }
+  const tStart = Math.floor(Date.parse(dateStr + "T09:15:00+05:30") / 1000);
+  for (let i = 0; i < count; i++) {
+    const mins = 555 + i * 5;
+    const bar = fn(i, mins, basePx);
+    out.push(Object.assign({ ts: tStart + i * 300, dateStr: dateStr, minutesIst: mins }, bar));
+  }
+  return out;
+}
+
+function runAll() {
+  console.log("=== v23.0 LEAN-APEX VERIFICATION SUITE ===");
+
+  // TEST 1: Lean 7-Tab Contract & Zero Bloat Verification
+  engine.runPreflightSuite_();
+  assert.strictEqual(engine.ENGINE_VERSION, "v23.0-LEAN-APEX");
+  assert.strictEqual(Object.keys(contract.TAB_SCHEMAS).length, 7);
+  assert.strictEqual(engine.scoreMetaAndBetaV22_, undefined, "Dead Meta-L2 must be removed");
+  assert.strictEqual(engine.logShadowP3Event_, undefined, "Dead Shadow P3 must be removed");
+  assert.strictEqual(engine.ensureHumanOverrideSheet_, undefined, "Dead Human Override must be removed");
+  assert.strictEqual(engine.ensureShadowOptionsSheet_, undefined, "Dead Shadow Options must be removed");
+  console.log("[PASS] Test 1: Lean 7-tab contract, preflight & zero bloat exports verified.");
+
+  // TEST 2: Exact 2026 Zerodha MIS Friction & 1.2x Sell-Asymmetric Dynamic Slippage
+  const fric = engine.calculateZerodhaMisFriction_("LONG", 100, 1000, 1020, false, 1);
+  assert.strictEqual(fric.brokerage, 40);
+  assert.strictEqual(fric.stt, 25.5);
+  const qDyn = { edgeSpread: 0.0006, yzVol: 0.02, advInr: 1e8 };
+  const sBuy = engine.computeDynamicExecCostPct_(qDyn, 100000, "BUY");
+  const sSell = engine.computeDynamicExecCostPct_(qDyn, 100000, "SELL");
+  assert(Math.abs((sSell / sBuy) - 1.2) < 0.02, "Sell slippage must be 1.2x buy slippage");
+  const beLong = engine.computeRoundTripNetBeSl_(1000, 20, "LONG", qDyn, 1);
+  assert(beLong > 1000.5 && beLong < 1012, "Round-trip net BE SL out of expected range: " + beLong);
+  console.log("[PASS] Test 2: Zerodha 2026 MIS statutory fees, 1.2x sell impact & Net BE verified.");
+
+  // TEST 3: 3-Regime 2026 Pre-CAS Switch, Expiry Calendar & EU DST
+  assert.strictEqual(engine.getSessionTimings_("2026-12-04").eodMlimit, 1507);
+  assert.strictEqual(engine.getSessionTimings_("2026-12-07").eodMlimit, 1520);
+  assert.strictEqual(engine.isNseExpiryDay_("2026-12-01"), "NIFTY_WEEKLY");
+  assert.strictEqual(engine.getEuOpenIstMinutes_(new Date("2026-07-01T06:00:00Z")), 750);
+  assert.strictEqual(engine.getEuOpenIstMinutes_(new Date("2026-12-01T06:00:00Z")), 810);
+  console.log("[PASS] Test 3: Dec 4/7 Pre-CAS timings, NSE Tuesday expiry & EU DST verified.");
+
+  // TEST 4: Official T-1 NSE Index Close Fix + Broad Directional Grind P_Score
+  const mdIdx = {
+    "^NSEI": {
+      price: 26053, prevClose: 25972,
+      bars: [
+        { dateStr: "2026-11-30", minutesIst: 905, o: 25960, h: 25980, l: 25955, c: 25972, v: 1000 },
+        { dateStr: "2026-12-01", minutesIst: 555, o: 26100, h: 26110, l: 26040, c: 26053, v: 1000 }
+      ]
+    }
+  };
+  engine.overlayOfficialIndexCloses_(mdIdx, { asOfDate: "2026-12-01", officialIndexPrevClose: { "^NSEI": 26150.55 } }, "2026-12-01");
+  const gRed = engine.evaluatePredictabilityShield_(
+    { dateStr: "2026-12-01", hhmm: 940, totalMinutes: 580 }, mdIdx["^NSEI"], null,
+    { price: 16, prevClose: 16 }, { bSec: 0.44, spreadPct: 1.0 },
+    { netPnl: 0, openMtm: 0, consecutiveLosses: 0, totalEntriesToday: 0, totalEntriesMonth: 0, liveEquity: 100000 }, null
+  );
+  assert(gRed.niftyChgPct < -0.35, "Official NSE close must expose red -0.37% Nifty open, got " + gRed.niftyChgPct);
+
+  const grindBars = build5mBars("2026-11-30", 25800, (i, m, op) => ({
+    o: op + (i % 2 === 0 ? 15 : -10), h: op + 30, l: op - 20, c: op + 20, v: 1000
+  }), 12, "2026-11-27", 25600);
+  const gGrind = engine.evaluatePredictabilityShield_(
+    { dateStr: "2026-11-30", hhmm: 1030, totalMinutes: 630 },
+    { price: 25820, prevClose: 25600, officialPrevClose: 25600, bars: grindBars }, null,
+    { price: 16, prevClose: 16 }, { bSec: 0.78, spreadPct: 1.0 },
+    { netPnl: 0, openMtm: 0, consecutiveLosses: 0, totalEntriesToday: 0, totalEntriesMonth: 0, liveEquity: 100000 }, null
+  );
+  assert(gGrind.pScore >= 68 && gGrind.regime === "SELECTIVE_ROTATION" && gGrind.consecUp === 1, "Tick 1 must score P>=68 with 2-bar hysteresis hold, got " + JSON.stringify(gGrind));
+  const gGrind2 = engine.evaluatePredictabilityShield_(
+    { dateStr: "2026-11-30", hhmm: 1035, totalMinutes: 635 },
+    { price: 25820, prevClose: 25600, officialPrevClose: 25600, bars: grindBars }, null,
+    { price: 16, prevClose: 16 }, { bSec: 0.78, spreadPct: 1.0 },
+    { netPnl: 0, openMtm: 0, consecutiveLosses: 0, totalEntriesToday: 0, totalEntriesMonth: 0, liveEquity: 100000 }, gGrind
+  );
+  assert(gGrind2.pScore >= 68 && gGrind2.regime === "TREND_FULL", "Tick 2 must upgrade to TREND_FULL, got " + JSON.stringify(gGrind2));
+  console.log("[PASS] Test 4: Official T-1 NSE index prevClose fix & broad-grind TREND_FULL verified.");
+
+  // TEST 5: Dynamic % of Live Equity Risk Sizing & 2.5% Daily Breaker
+  const g2L = engine.evaluatePredictabilityShield_(
+    { dateStr: "2026-11-30", hhmm: 1030, totalMinutes: 630 },
+    { price: 25820, prevClose: 25600, officialPrevClose: 25600, bars: grindBars }, null,
+    { price: 16, prevClose: 16 }, { bSec: 0.78, spreadPct: 1.0 },
+    { netPnl: 0, openMtm: 0, consecutiveLosses: 0, totalEntriesToday: 0, totalEntriesMonth: 0, liveEquity: 200000 },
+    { date: "2026-11-30", regime: "TREND_FULL", consecUp: 0 }
+  );
+  assert.strictEqual(g2L.grossRisk, 2100, "TREND_FULL risk at 2L equity must scale to 1.05% = Rs 2100");
+  assert.strictEqual(g2L.dailyLossCapInr, 5000, "Daily max loss cap at 2L equity must scale to 2.5% = Rs 5000");
+  console.log("[PASS] Test 5: Dynamic % live-equity risk sizing (1.05%) & 2.5% daily loss cap verified.");
+
+  // TEST 6: Microstructure Guards (RS, Gap-Down Trap, PDH, ATS_Z, Pledge, MWPL, Corr, Midday Lull, Chop Gate)
+  const secMock = {
+    ranks: { IT: 1, METAL: 9 }, officialRanks: { IT: 1, METAL: 9 },
+    byId: { IT: { chgPct: 1.1 }, METAL: { chgPct: -1.8 } },
+    topLong2: ["IT"], topLong3: ["IT"], topShort2: ["METAL"], topShort3: ["METAL"], bSec: 0.78, spreadPct: 2.9
+  };
+  const longOrbBars = build5mBars("2026-12-01", 1005, (i, m, op) => {
+    if (i < 3) return { o: op, h: op + 4, l: op - 2, c: op + 3, v: 120000 };
+    if (i < 5) return { o: op + 3, h: op + 7, l: op + 1, c: op + 5, v: 130000 };
+    return { o: op + 5, h: op + 16, l: op + 4, c: op + 15, v: 260000 };
+  }, 6, "2026-11-30", 1000);
+  const baseMacro = { mDomestic: 0.75, mExternal: 0.20, longMult: 1, shortMult: 0.65, euOpenMin: 810, nqPct: 0.8, brentPct: 0 };
+  const baseGate = { regime: "TREND_FULL", grossRisk: 1050, longAllowed: true, shortAllowed: true, niftyChgPct: 0.60, vix: 15 };
+  const baseThrot = { maxLeverage: 5, riskMult: 1, equity: 100000 };
+
+  const sigBase = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, qStock: { avgTradeSizeZ: 0.2, noiseAreaPct: 0.9, pledgeLtvFlag: "OK", corrPeers065: "TCS:0.80" } }, null);
+  const sigAts = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, qStock: { avgTradeSizeZ: 2.1, noiseAreaPct: 0.9, pledgeLtvFlag: "OK", corrPeers065: "" } }, null);
+  assert(sigBase && sigAts && sigAts.qScore >= sigBase.qScore + 3.5, "ATS_Z >= 1.5 must boost Q-score by +4");
+
+  const sigPledge = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, qStock: { pledgeLtvFlag: "HIGH_STRESS(30%/DD-28%)" } }, null);
+  assert.strictEqual(sigPledge, null, "Pledge stress must veto LONG");
+
+  const sigCorr = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, openLongSyms: ["TCS"], qStock: { corrPeers065: "TCS:0.80" } }, null);
+  assert.strictEqual(sigCorr, null, "0.65 correlation peer must veto same-dir LONG");
+
+  const selGate = Object.assign({}, baseGate, { regime: "SELECTIVE_ROTATION" });
+  const sigSelTrend = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, selGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, openLongSyms: ["LT"] }, null);
+  const sigSelChop = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, Object.assign({}, baseMacro, { mDomestic: 0.20 }), secMock, selGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, openLongSyms: ["LT"] }, null);
+  assert(sigSelTrend !== null && sigSelChop === null, "SELECTIVE_ROTATION must allow Slot 2 when |M_dom|>=0.55 and block in chop |M_dom|<0.55");
+
+  const shortGapBars = build5mBars("2026-12-01", 950, (i, m, op) => ({ o: op - i, h: op - i + 1, l: op - i - 5, c: op - i - 4, v: 260000 }), 6, "2026-11-30", 1000);
+  const sigGapDn = engine.evaluatePlaybooksV23_("TATASTEEL", shortGapBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, { mDomestic: -0.7, mExternal: -0.2, longMult: 0.65, shortMult: 1, euOpenMin: 810, nqPct: -0.5, brentPct: 0 }, secMock, Object.assign({}, baseGate, { niftyChgPct: -0.6 }), baseThrot, 3.5, null, null, "NONE", { sector: "METAL", industry: "FERROUS", mcapCr: 190000, isFno: true, qStock: { preOpenGapPct: -5.0 } }, null);
+  assert.strictEqual(sigGapDn, null, "Extreme <= -4.5% gap-down must block technical SHORT trap");
+  console.log("[PASS] Test 6: Microstructure guards (RS, ATS_Z, Pledge, Corr, Chop-Gate, -4.5% Gap-Down) verified.");
+
+  // TEST 7: Two-Step Profit Protection (+1.0R -> -0.25R) & Playbook A/B Split Exits
+  const tkB = { direction: "LONG", playbook: "E1_ORB_DRIVE", entryTrigger: 1000, entryPrice: 1000, stopLoss: 990, target1: 1018.5, qty: 20, status: "ACTIVE_LIVE", exitState: "BREATHE" };
+  const wmB = { initSl: 990, peakFav: 1011, playbookClass: "PB_B_TECH", filledSec: 1000, slUpdatedSec: 1000 };
+  const step1 = engine.evaluateApexExitStep_(tkB, 1011, [], null, 2.0, 1004, 1.1, { dateStr: "2026-12-01", hhmm: 1015, epochSec: 2500 }, wmB, null);
+  assert.strictEqual(step1.action, "UPDATE_TRAIL");
+  assert.strictEqual(step1.nextState, "STEP1_LOCK");
+  assert.strictEqual(step1.nextSl, 997.5, "+1.0R must lift SL to -0.25R (997.5)");
+
+  const step2 = engine.evaluateApexExitStep_(tkB, 1014, [], null, 2.0, 1005, 1.4, { dateStr: "2026-12-01", hhmm: 1020, epochSec: 2800 }, Object.assign({}, wmB, { peakFav: 1014 }), null);
+  assert.strictEqual(step2.nextState, "TRUE_NET_BE");
+  assert(step2.nextSl > 1000.5, "+1.35R must lift SL to True Net BE");
+
+  const pbAT1 = engine.evaluateApexExitStep_(tkB, 1020, [], null, 2.0, 1005, 2.0, { dateStr: "2026-12-01", hhmm: 1045, epochSec: 4000 }, Object.assign({}, wmB, { playbookClass: "PB_A_CATALYST", peakFav: 1020 }), null);
+  assert.notStrictEqual(pbAT1.action, "BOOK_HALF", "Playbook A must not chop at 1.85R T1");
+
+  const pbBMfe = engine.evaluateApexExitStep_(tkB, 1001, [], null, 2.0, 1000, 0.1, { dateStr: "2026-12-01", hhmm: 1110, epochSec: 1000 + 66 * 60 }, { initSl: 990, peakFav: 1002, playbookClass: "PB_B_TECH", filledSec: 1000, slUpdatedSec: 1000 }, null);
+  assert.strictEqual(pbBMfe.reason, "MFE_TIME_STOP_65M");
+
+  const slFirst = engine.evaluateApexExitStep_(tkB, 989.5, [], null, 2.0, 1000, -1.0, { dateStr: "2026-12-07", hhmm: 1520, epochSec: 9000 }, wmB, null);
+  assert.strictEqual(slFirst.reason, "SL_HIT", "Hard SL must precede EOD_1520 flatten");
+  console.log("[PASS] Test 7: Two-step +1.0R/-0.25R lock, +1.35R Net BE, PB A/B split & SL-before-EOD verified.");
+
+  // TEST 8: callGeminiPersona_ Timeout Cap, Cross-Model Key Rotation & Log Redaction
+  const gEnv = installMockEnv({ initialProps: { GEMINI_API_KEYS: "AIzaSecretKeyOneWithS,AIzaSecretKeyTwo" } });
+  try {
+    const seenModels = [], seenKeys = [], seenTimeouts = [];
+    gEnv.setHttpRouter((url, opts) => {
+      const mMatch = url.match(/models\/([^:]+):/);
+      const kMatch = url.match(/key=([^&]+)/);
+      seenModels.push(mMatch[1]);
+      seenKeys.push(kMatch[1]);
+      seenTimeouts.push(opts.timeoutSeconds);
+      if (seenModels.length === 1) throw new Error("Timeout: " + url);
+      return { code: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"regime_clash":false,"exhaustion_wick":false,"spread_trap":false,"p_fail":0.2,"failure_reason":"OK"}' }] } }] }) };
+    });
+    const r = engine.callGeminiPersona_("P1_OPENING_SNIPER", "test prompt", false);
+    assert.strictEqual(r.ok, true);
+    assert(seenTimeouts.every(t => t <= 14), "Fast timeoutSeconds must be capped <= 14s");
+    assert.notStrictEqual(seenKeys[0], seenKeys[1], "Timeout must rotate to a different key on next model");
+    assert(!seenModels.includes("gemini-3.5-flash-lite"), "Must never invoke flash-lite");
+    const logBlob = gEnv.logs.join("\n");
+    assert(logBlob.includes("key=REDACTED") && !logBlob.includes("AIzaSecretKeyOneWithS") && !logBlob.includes("WithS"), "API key must be fully redacted from logs");
+  } finally {
+    gEnv.restore();
+  }
+  console.log("[PASS] Test 8: Gemini 14s timeout cap, cross-model key rotation & full log redaction verified.");
+
+  // TEST 9: Real Post-AI 1-Ticker Quote Re-Fetch & 0.35% Drift Abort
+  const pEnv = installMockEnv();
+  try {
+    const tSh = pEnv.ss.getSheetByName("Active_Trade_Tickets");
+    const tCol = contract.bindSchema_("Active_Trade_Tickets", tSh.getRange(4, 1, 1, 21).getValues()[0]);
+    const setup = {
+      symbol: "LT", direction: "LONG", playbook: "E1_ORB_DRIVE", playbookClass: "PB_B_TECH",
+      qScore: 76, signalPx: 1000, entryTrigger: 1000, stopLoss: 990, target1: 1018.5, target2: 1030,
+      qty: 20, riskBudgetInr: 1050, equitySnapshot: 100000, remAtrPct: 2.5, isFno: true, candHash: "LT_LONG_TEST"
+    };
+    const wmMap = {}, sys = { usedSymbols: {}, secondBulletUsed: {} };
+    const clk = engine.getIstClock_(new Date("2026-12-01T09:45:00+05:30"));
+
+    const aborted = engine.handleP1DecisionCommit_(
+      pEnv.ss, { personaId: "P1_OPENING_SNIPER", interruptId: "INT_1", setup, postAiLivePx: 1004.5, res: { ok: true, model: "gemini-3.6-flash", latencyMs: 1200 }, decision: { verdict: "ALLOW", sizeMult: 1, pFail: 0.2, flagsStr: "CLEAN", reason: "OK" } },
+      { regime: "TREND_FULL" }, clk, tSh, tCol, wmMap, { LT: { price: 1000 } }, sys, 5, pEnv.props
+    );
+    assert.strictEqual(aborted, false, "Post-AI live drift +0.45% must trigger ABORT_EXEC even when stale marketData was 1000");
+
+    const filled = engine.handleP1DecisionCommit_(
+      pEnv.ss, { personaId: "P1_OPENING_SNIPER", interruptId: "INT_2", setup, postAiLivePx: 1002.0, res: { ok: true, model: "gemini-3.6-flash", latencyMs: 1200 }, decision: { verdict: "ALLOW", sizeMult: 1, pFail: 0.2, flagsStr: "CLEAN", reason: "OK" } },
+      { regime: "TREND_FULL" }, clk, tSh, tCol, wmMap, { LT: { price: 1000 } }, sys, 5, pEnv.props
+    );
+    assert.strictEqual(filled, true, "Post-AI live drift +0.20% must fill cleanly");
+    assert.strictEqual(tSh.getRange(5, tCol.Stop_Loss + 1).getValue(), 990, "Original SL anchor must be preserved");
+    assert(tSh.getRange(5, tCol.Entry_Price + 1).getValue() > 1002.0, "Entry fill must bake dynamic slippage onto fresh postAiLivePx");
+  } finally {
+    pEnv.restore();
+  }
+  console.log("[PASS] Test 9: Real post-AI live quote drift abort (>0.35%) & SL-anchor re-sizing verified.");
+
+  // TEST 10: Single-Shot Forensic P0B (1 Call = Cards + Traps + FrameCheck + GitHub FII)
+  const p0Env = installMockEnv({ initialProps: { GEMINI_API_KEYS: "AIzaKeyP0" } });
+  try {
+    engine.writeCacheRowsToSheet_(p0Env.ss, {
+      schema_version: "v22.0", as_of_date: "2026-12-01", bhav_date: "2026-11-30",
+      generated_ist: "2026-12-01 08:20:00", mode: "premarket", fo_ban: ["APLAPOLLO"],
+      catalyst_events: [
+        { sym: "LT", title: "LT bags Rs 2500Cr EPC order from NTPC" },
+        { sym: "INFY", title: "INFY cuts FY27 margin guidance by 150 bps" }
+      ],
+      model_params: { fii_data: { fii_net_cr: 6305, long_pct: 0.42, source: "PART_OI+FIIDII_CASH" } },
+      stocks: [
+        { Symbol: "LT", ISIN: "INE018A01030", Sector: "CAP_GOODS", ADV_INR: 5e9, FO_Ban: false },
+        { Symbol: "INFY", ISIN: "INE009A01021", Sector: "IT", ADV_INR: 9e9, FO_Ban: false },
+        { Symbol: "APLAPOLLO", ISIN: "INE702C01027", Sector: "SATELLITE", ADV_INR: 2e9, FO_Ban: true }
+      ]
+    });
+    let gemCalls = 0;
+    p0Env.setHttpRouter(url => {
+      if (url.includes("generativelanguage.googleapis.com")) {
+        gemCalls++;
+        return {
+          code: 200,
+          body: JSON.stringify({
+            candidates: [{ content: { parts: [{ text: JSON.stringify({
+              session_bias: "BULLISH", index_surety_pct: 80, regime_hint: "TREND", avoid_sectors: [],
+              cards: [
+                { ticker: "LT", bias: "BULLISH", bucket: "HIGH_SURETY_LONG", surety_pct: 88, source_tag: "NSE_PRIMARY", quote_span: "LT bags Rs 2500Cr EPC order from NTPC", summary: "Order win" },
+                { ticker: "APLAPOLLO", bias: "BULLISH", bucket: "HIDDEN_GEM", surety_pct: 85, source_tag: "NSE_PRIMARY", quote_span: "LT bags Rs 2500Cr EPC order from NTPC", summary: "Ban test" },
+                { ticker: "FAKE999", bias: "BULLISH", bucket: "HIDDEN_GEM", surety_pct: 85, source_tag: "NSE_PRIMARY", quote_span: "LT bags Rs 2500Cr EPC order from NTPC", summary: "Unknown" }
+              ],
+              trap_blacklist: [
+                { ticker: "INFY", trap_type: "GUIDANCE_CUT", quote_span: "INFY cuts FY27 margin guidance by 150 bps", reason: "Margin cut" }
+              ]
+            }) }] } }]
+          })
+        };
+      }
+      return { code: 200, body: "{}" };
+    });
+    const out = engine.runP0BPreMarketThesis_(p0Env.ss, engine.getIstClock_(new Date("2026-12-01T08:45:00+05:30")), p0Env.cache, p0Env.props);
+    assert.strictEqual(gemCalls, 1, "Single-shot P0B must make exactly 1 Gemini call");
+    assert.strictEqual(out.cards.length, 1);
+    assert.strictEqual(out.cards[0].ticker, "LT");
+    assert.strictEqual(out.trapBlacklist.INFY.type, "GUIDANCE_CUT");
+    const logTxt = String(p0Env.ss.getSheetByName("Portfolio_Dashboard").getRange("E27").getValue());
+    assert(logTxt.includes("FII_NetCr=6305"), "P0B must use GitHub FII data (6305Cr), got: " + logTxt);
+  } finally {
+    p0Env.restore();
+  }
+  console.log("[PASS] Test 10: Single-shot Forensic P0B (1 call = cards + traps + FrameCheck + GH FII) verified.");
+
+  // TEST 11: Direct FLATTEN_ALL Control on Portfolio_Dashboard!J5
+  const fEnv = installMockEnv({ engineMode: "FLATTEN_ALL" });
+  try {
+    const tSh = fEnv.ss.getSheetByName("Active_Trade_Tickets");
+    const tCol = contract.bindSchema_("Active_Trade_Tickets", tSh.getRange(4, 1, 1, 21).getValues()[0]);
+    const row = new Array(21).fill("");
+    row[tCol.Trade_ID] = "20261201_LT_LONG_001"; row[tCol.Date_Issued] = "2026-12-01 09:45:00"; row[tCol.Symbol] = "LT";
+    row[tCol.Direction] = "LONG"; row[tCol.Playbook] = "E1_ORB_DRIVE"; row[tCol.Entry_Trigger] = 4100; row[tCol.Entry_Price] = 4100;
+    row[tCol.Live_CMP] = 4120; row[tCol.Stop_Loss] = 4060; row[tCol.Target_1] = 4174; row[tCol.Qty] = 10; row[tCol.Status] = "ACTIVE_LIVE"; row[tCol.Exit_State] = "BREATHE";
+    tSh.getRange(5, 1, 1, 21).setValues([row]);
+    fEnv.setHttpRouter(() => ({ code: 200, body: JSON.stringify({ chart: { result: [{ timestamp: [1796184900], meta: { regularMarketPrice: 4125, regularMarketPreviousClose: 4100 }, indicators: { quote: [{ open: [4100], high: [4130], low: [4095], close: [4125], volume: [100000] }] } }] } }) }));
+    engine.masterHeartbeat1m_(true, false, { nowDate: new Date("2026-12-01T10:30:00+05:30") });
+    assert.strictEqual(tSh.getRange(5, tCol.Status + 1).getValue(), "CLOSED", "FLATTEN_ALL must close active ticket");
+    assert.strictEqual(fEnv.ss.getSheetByName("Portfolio_Dashboard").getRange("J5").getValue(), "PAUSED_CASH_ONLY", "FLATTEN_ALL must auto-reset J5 to PAUSED_CASH_ONLY");
+    assert.strictEqual(fEnv.ss.getSheetByName("Audited_Ledger_and_Friction").getLastRow(), 5, "Ledger must record flattened exit row");
+  } finally {
+    fEnv.restore();
+  }
+  console.log("[PASS] Test 11: Direct Portfolio_Dashboard!J5 FLATTEN_ALL & auto-reset verified.");
+
+  // TEST 12: Single-Source EOD Counterfactual Capped at timings.eodMlimit (No 15:30 Auction Cheat)
+  const eEnv = installMockEnv();
+  try {
+    const vSh = eEnv.ss.getSheetByName("AI_Veto_Audit_Log");
+    vSh.appendRow(["2026-11-30", "2026-11-30 09:50:00", "P1_OPENING_SNIPER", "INT_EOD", "LT", "LT_LONG_E1_SCALPER_FLUSH_DIP", 74.1, "TREND_FULL", "ALLOW", "CLEAN|PB_A_CATALYST", 0.2, "gemini-3.6-flash", 900, 4136.5, 4137.43, 4098.18, 4210, 0, 0, 0, "0 / 0"]);
+    const barsEod = [
+      { ts: Math.floor(Date.parse("2026-11-30T09:50:00+05:30") / 1000), dateStr: "2026-11-30", minutesIst: 590, o: 4136.5, h: 4145, l: 4130, c: 4140, v: 50000 },
+      { ts: Math.floor(Date.parse("2026-11-30T15:05:00+05:30") / 1000), dateStr: "2026-11-30", minutesIst: 905, o: 4158, h: 4162, l: 4155, c: 4160, v: 50000 },
+      { ts: Math.floor(Date.parse("2026-11-30T15:25:00+05:30") / 1000), dateStr: "2026-11-30", minutesIst: 925, o: 4195, h: 4225, l: 4190, c: 4220, v: 90000 }
+    ];
+    engine.runEodAuditWorkflow_(eEnv.ss, engine.getIstClock_(new Date("2026-11-30T15:35:00+05:30")), { LT: { price: 4220, prevClose: 4100, closed5m: barsEod }, "^NSEI": { price: 26150, prevClose: 25607, closed5m: [] } });
+    const cfNet = Number(vSh.getRange(2, 19).getValue());
+    assert(cfNet > 300 && cfNet < 700, "EOD CF must flatten at 15:05/15:07 (~4160 -> ~Rs500), NOT 15:25 spike (4220 -> ~Rs2000), got " + cfNet);
+  } finally {
+    eEnv.restore();
+  }
+  console.log("[PASS] Test 12: EOD counterfactual strictly capped at timings.eodMlimit (15:07/15:20) verified.");
+
+  // TEST 13: Bloat Tab Cleanup, Formula Rewire & <=7 Property Consolidation
+  const cEnv = installMockEnv({ initialProps: { GEMINI_API_KEYS: "AIzaK1", V22_TELEGRAM_CFG: "dead", V21_UI_CMD_QUEUE: "[]", STALE_PROP: "x" } });
+  try {
+    engine.LEGACY_BLOAT_TABS.forEach(t => cEnv.ss.insertSheet(t));
+    const resDel = engine.cleanupLegacyBloatTabs();
+    assert.strictEqual(resDel.deleted.length, 4, "Must delete all 4 legacy bloat tabs");
+    const f2b = String(cEnv.ss.getSheetByName("Portfolio_Dashboard").getRange("G14").getValue());
+    assert(f2b.includes("AI_Veto_Audit_Log") && !f2b.includes("AI_Alpha_Scorecard"), "Section 2B formulas must rewire directly to AI_Veto_Audit_Log");
+    const pRes = engine.pruneLegacyScriptProperties();
+    assert(pRes.remainingKeys <= 7, "Consolidated properties must be <= 7 keys, got " + pRes.remainingKeys);
+    assert.strictEqual(cEnv.props.getProperty("V22_TELEGRAM_CFG"), null);
+    assert.strictEqual(cEnv.props.getProperty("V21_UI_CMD_QUEUE"), null);
+  } finally {
+    cEnv.restore();
+  }
+  console.log("[PASS] Test 13: Safe bloat-tab deletion, formula rewiring & <=7 property cleanup verified.");
+
+  // TEST 14: GitHub Quant_Daily_Cache Round-Trip (Official Index Closes, FII, Satellites, Col O Format)
+  const qEnv = installMockEnv();
+  try {
+    engine.writeCacheRowsToSheet_(qEnv.ss, {
+      schema_version: "v22.0", as_of_date: "2026-12-01", bhav_date: "2026-11-30",
+      generated_ist: "2026-12-01 08:20:00", mode: "premarket", fo_ban: [], catalyst_events: [],
+      model_params: {
+        official_index_prev_close: { "^NSEI": 26150.55, "^NSEBANK": 59200.10 },
+        fii_data: { fii_net_cr: 6305, long_pct: 0.42, source: "PART_OI+FIIDII_CASH" }
+      },
+      stocks: [
+        { Symbol: "TCS", ISIN: "INE467B01029", EDGE_Spread: 0.0003, YZ_Vol: 0.018, Avg_Trade_Size_Z: 0.5, Noise_Area_pct: 1.1, Pledge_LTV_Flag: "OK", FO_Ban: false, PreOpen_IEP: 0, PreOpen_Gap_pct: 0, Corr_Peers_065: "", Sector: "IT", MWPL_Pct: 12.5, ADV_INR: 9e9, PreOpen_Basis_Shock_bps: 0 },
+        { Symbol: "DIXON", ISIN: "INE935N01020", EDGE_Spread: 0.0005, YZ_Vol: 0.025, Avg_Trade_Size_Z: 2.3, Noise_Area_pct: 1.8, Pledge_LTV_Flag: "OK", FO_Ban: false, PreOpen_IEP: 0, PreOpen_Gap_pct: 0, Corr_Peers_065: "", Sector: "SATELLITE", MWPL_Pct: 35.0, ADV_INR: 2e9, PreOpen_Basis_Shock_bps: 25 }
+      ]
+    });
+    const loaded = engine.loadQuantCacheFromSheet_(qEnv.ss);
+    assert.strictEqual(loaded.officialIndexPrevClose["^NSEI"], 26150.55);
+    assert.strictEqual(loaded.fiiData.fii_net_cr, 6305);
+    assert(loaded.satelliteSymbols.includes("DIXON"), "Dynamic satellite DIXON must be discovered");
+    assert.strictEqual(qEnv.ss.getSheetByName("Quant_Daily_Cache").formats[15], "0.##", "Col O must enforce numeric format");
+  } finally {
+    qEnv.restore();
+  }
+  console.log("[PASS] Test 14: Quant_Daily_Cache 16-col round-trip, index closes, FII, satellites & Col O format verified.");
+
+  console.log("\nALL 14 v23.0 LEAN-APEX SUITES PASSED (0 FAILURES).");
+}
+
+runAll();

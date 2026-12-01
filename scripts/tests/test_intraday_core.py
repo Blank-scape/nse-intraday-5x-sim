@@ -487,6 +487,22 @@ def test_step5_noise_filing_filter_and_dec7_regime3_switch():
     assert r_dec7["exit_reason"] == "EOD_FLATTEN_1520" and r_dec7["exit_minutes_ist"] == 920
 
 
+def test_combineoi_mwpl_leading_space_futeq_parser():
+    from quant_factory import _parse_combineoi_csv
+
+    csv_sample = (
+        "Date, ISIN, Scrip Name, NSE Symbol, MWPL, Open Interest, Future Equivalent Open Interest, Limit for Next Day\n"
+        "30-NOV-2026,INE702C01027,APL APOLLO TUBES LTD,APLAPOLLO,22910401,52678850,21493382.17,No Fresh Positions\n"
+        "30-NOV-2026,INE522D01027,MANAPPURAM FINANCE LTD,MANAPPURAM,82205057,86592000,68286190.82,No Fresh Positions\n"
+        "30-NOV-2026,INE466L01038,360 ONE WAM LIMITED,360ONE,57218515,7833500,4876083.48,49481505\n"
+    )
+    mwpl = _parse_combineoi_csv(csv_sample)
+    assert mwpl["APLAPOLLO"] == 93.81
+    assert mwpl["MANAPPURAM"] == 83.07
+    assert mwpl["360ONE"] == 8.52
+
+
+
 
 
 

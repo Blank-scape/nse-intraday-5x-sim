@@ -1,7 +1,8 @@
-/**
+﻿/**
  * ============================================================================
- * CONTRACT, SCHEMA BINDER, SAFE CACHE & V8 PREFLIGHT SUITE (v21.3 QUANTUM-APEX)
+ * CONTRACT, SCHEMA BINDER, SAFE CACHE & V8 PREFLIGHT SUITE (v23.0 LEAN-APEX)
  * Pure Apps Script V8 + Node.js compatible (zero I/O unit verification)
+ * 7 Visible Tabs (+ 2 Hidden System Tabs: _STATE_STORE, Quant_Daily_Cache)
  * ============================================================================
  */
 
@@ -49,8 +50,7 @@ const TAB_SCHEMAS = Object.freeze({
       "Cand_Hash", "Q_Score", "Regime_Mode", "AI_Decision", "Veto_Flags",
       "P_Fail", "Model_Used", "Latency_Ms", "Signal_Px", "Fill_Px_Post_AI",
       "Det_SL", "Det_Target", "Actual_Net_PnL_INR", "CF_Full_Net_PnL_INR",
-      "Delta_PnL_vs_CF", "MFE_MAE_R", "Surety_Pct", "Calibrated_Prob",
-      "Bucket", "Shadow_Meta_Tag"
+      "Delta_PnL_vs_CF", "MFE_MAE_R"
     ]
   },
   Daily_Session_Journal: {
@@ -59,13 +59,6 @@ const TAB_SCHEMAS = Object.freeze({
       "Session_Date", "Regime", "P_Score", "M_Domestic", "M_External",
       "Nifty_Chg_%", "India_VIX", "Trades_Taken", "Vetoes_Count",
       "Gross_PnL", "Total_Friction", "Net_PnL", "Ending_Equity"
-    ]
-  },
-  Evolutionary_Rulebook_Memory: {
-    headerRow: 11,
-    required: [
-      "Rule_ID", "Regime_Tag", "Setup_Type", "Rule_Text",
-      "Created_Date", "Wins_Prevented", "Losses_Prevented", "Decay_Score"
     ]
   },
   Quant_Daily_Cache: {
@@ -79,10 +72,6 @@ const TAB_SCHEMAS = Object.freeze({
   }
 });
 
-/**
- * Binds sheet column names from the single authoritative header row.
- * Rejects duplicate headers and schema drift deterministically.
- */
 function bindSchema_(sheetName, headerValues) {
   const spec = TAB_SCHEMAS[sheetName];
   if (!spec) throw new Error("UNKNOWN_SCHEMA: " + sheetName);
@@ -111,14 +100,10 @@ function assertFinite_(val, label) {
   return val;
 }
 
-/**
- * Strips locale currency/percent formatting (e.g. "₹1,00,500.25", "-1.45%")
- * cleanly before numeric coercion — immune to UNFORMATTED vs FORMATTED sheet reads.
- */
 function numSanitize_(val, fallback) {
   if (typeof val === "number") return Number.isFinite(val) ? val : (fallback !== undefined ? fallback : 0);
   if (val == null || val === "") return fallback !== undefined ? fallback : 0;
-  const cleaned = String(val).replace(/[₹,%\s]/g, "").trim();
+  const cleaned = String(val).replace(/[\u20B9,%\s]/g, "").trim();
   if (!cleaned) return fallback !== undefined ? fallback : 0;
   const n = Number(cleaned);
   return Number.isFinite(n) ? n : (fallback !== undefined ? fallback : 0);
@@ -128,7 +113,7 @@ function numSanitize_(val, fallback) {
  * Verified 2026 Zerodha MIS Statutory Charges + Optional Slippage:
  * - Brokerage: min(Rs 20, 0.03%) per order leg (supports exitLegs = 1, 2, ...)
  * - STT: 0.025% sell-side only
- * - NSE Txn Charge: 0.00307% on turnover (2026 verified rate)
+ * - NSE Txn Charge: 0.00307% on turnover
  * - SEBI: 0.0001% on turnover
  * - Stamp Duty: 0.003% buy-side only
  * - GST: 18% on (Brokerage + NSE Txn + SEBI)
@@ -180,11 +165,6 @@ function calculateZerodhaMisFriction_(side, qty, entryPrice, exitPrice, includeS
   });
 }
 
-/**
- * Groups raw 1m/5m candles into epoch-aligned closed 5m buckets in IST
- * and strictly excludes any forming bucket where bucketStart + 300 > nowEpochSec.
- * Optional opts.isNseSession restricts bars to NSE session (09:15..15:30 IST).
- */
 function aggregateClosed5mBars_(barsRaw, nowEpochSec, tzOffsetSec, opts) {
   const buckets = new Map();
   const offset = Number(tzOffsetSec || 19800);
@@ -230,27 +210,6 @@ function aggregateClosed5mBars_(barsRaw, nowEpochSec, tzOffsetSec, opts) {
   return Array.from(buckets.values()).sort(function (a, b) { return a.ts - b.ts; });
 }
 
-function classifyTickHealth_(bar, prevTsSec) {
-  if (!bar || !Number.isFinite(bar.c) || bar.c <= 0 || !Number.isFinite(bar.h) || !Number.isFinite(bar.l)) {
-    return { valid: false, degraded: true, reason: "NON_FINITE" };
-  }
-  if (bar.h < bar.l) return { valid: false, degraded: true, reason: "INVERTED_HL" };
-  if (prevTsSec && bar.ts < prevTsSec) return { valid: false, degraded: true, reason: "OUT_OF_ORDER" };
-  if ((bar.h - bar.l) <= 1e-6 || (bar.v || 0) <= 0) {
-    return { valid: true, degraded: true, reason: "DEGRADED_FLAT_OR_ZERO_VOL" };
-  }
-  return { valid: true, degraded: false, reason: "OK" };
-}
-
-function computeRangePosSafe_(high, low, close) {
-  if (!Number.isFinite(high) || !Number.isFinite(low) || !Number.isFinite(close)) return null;
-  if ((high - low) <= 1e-6) return null;
-  return (close - low) / (high - low);
-}
-
-/**
- * UTF-8 Byte Guard (95KB limit prevents 100KB CacheService runtime crashes)
- */
 function safeCachePut_(cache, key, payloadObj, ttlSec) {
   const json = typeof payloadObj === "string" ? payloadObj : JSON.stringify(payloadObj);
   let byteLen;
@@ -268,15 +227,11 @@ function safeCachePut_(cache, key, payloadObj, ttlSec) {
   return byteLen;
 }
 
-/**
- * V8 Preflight Regression Suite (10 Invariants — run inside Apps Script or Node)
- */
 function runPreflightSuite_() {
   const assert = function (cond, msg) {
     if (!cond) throw new Error("PREFLIGHT_FAIL: " + msg);
   };
 
-  // 1. Schema Drift & Duplicate Header Detection across all v21.1 tabs
   let caughtDup = false;
   try {
     bindSchema_("Audited_Ledger_and_Friction", ["Trade_ID", "Net_PnL", "Net_PnL"]);
@@ -284,29 +239,13 @@ function runPreflightSuite_() {
     caughtDup = e.message.indexOf("DUPLICATE_HEADER") !== -1;
   }
   assert(caughtDup, "Must reject duplicate headers");
-  Object.keys(TAB_SCHEMAS).forEach(function (tabName) {
+  const schemaKeys = Object.keys(TAB_SCHEMAS);
+  assert(schemaKeys.length === 7, "Lean v23.0 must have exactly 7 TAB_SCHEMAS");
+  schemaKeys.forEach(function (tabName) {
     const colMap = bindSchema_(tabName, TAB_SCHEMAS[tabName].required);
     assert(colMap !== null && Object.keys(colMap).length === TAB_SCHEMAS[tabName].required.length, "Schema bind failed: " + tabName);
   });
 
-  // 2. Flat-bar / Zero-range safety
-  assert(computeRangePosSafe_(250, 250, 250) === null, "Flat bar must return null, never NaN");
-
-  // 3. Post-staging watermark ignores pre-staging spike
-  const stageInitTs = 1764047400;
-  const candles = [
-    { ts: stageInitTs - 3000, h: 520, l: 480, c: 500 },
-    { ts: stageInitTs + 60, h: 502, l: 499, c: 501 }
-  ];
-  let wmHigh = 500, wmLow = 500;
-  for (let i = 0; i < candles.length; i++) {
-    if (candles[i].ts <= stageInitTs) continue;
-    wmHigh = Math.max(wmHigh, candles[i].h);
-    wmLow = Math.min(wmLow, candles[i].l);
-  }
-  assert(wmHigh === 502 && wmLow === 499, "Pre-staging extremes leaked into watermark");
-
-  // 4. Epoch-aligned closed 5m bar excludes forming partial bar
   const base = 1764046800;
   const mockBars = [
     { ts: base, o: 100, h: 101, l: 99, c: 100.5, v: 1000 },
@@ -316,7 +255,6 @@ function runPreflightSuite_() {
   const closed5m = aggregateClosed5mBars_(mockBars, base + 420);
   assert(closed5m.length === 1 && closed5m[0].v === 3000, "Partial 5m bar was not excluded");
 
-  // 5. Verified 2026 Zerodha MIS statutory cost + multi-leg brokerage
   const fLong = calculateZerodhaMisFriction_("LONG", 500, 1000, 1010, false, 1);
   const fShort = calculateZerodhaMisFriction_("SHORT", 500, 1010, 1000, false, 1);
   const fSplit = calculateZerodhaMisFriction_("LONG", 500, 1000, 1010, false, 2);
@@ -325,7 +263,6 @@ function runPreflightSuite_() {
   assert(Math.abs(fLong.txnCharges - (500 * 1000 + 500 * 1010) * 0.0000307) <= 0.02, "NSE 0.00307% rate mismatch");
   assert(fSplit.brokerage === 60, "2 exit legs + 1 entry leg must charge Rs 60 brokerage");
 
-  // 6. UTF-8 byte cache overflow protection
   let caughtOverflow = false;
   try {
     safeCachePut_(null, "OVERFLOW", { pad: new Array(100000).join("x") }, 60);
@@ -334,23 +271,11 @@ function runPreflightSuite_() {
   }
   assert(caughtOverflow, "Cache UTF-8 byte limit >95KB must throw");
 
-  // 7. Distinct Idempotent Ledger Commit IDs (_P1 vs _EOD1455 vs _FINAL)
-  const ledgerIds = new Set();
-  const commitOnce = function (id) {
-    if (ledgerIds.has(id)) return false;
-    ledgerIds.add(id);
-    return true;
-  };
-  assert(commitOnce("20261126_BEL_LONG_101_P1") === true, "P1 commit must succeed");
-  assert(commitOnce("20261126_BEL_LONG_101_P1") === false, "Replay P1 must be a no-op");
-  assert(commitOnce("20261126_BEL_LONG_101_EOD1455") === true, "EOD1455 commit must NOT collide with _P1");
-
-  // 8. Currency/Percent string sanitization defense-in-depth (UNFORMATTED_VALUE backup)
-  assert(numSanitize_("₹1,02,450.75", 0) === 102450.75, "Must parse INR formatted currency cleanly");
+  assert(numSanitize_("\u20B91,02,450.75", 0) === 102450.75, "Must parse INR formatted currency cleanly");
   assert(numSanitize_("-1.45%", 0) === -1.45, "Must parse percent string cleanly");
   assert(numSanitize_("AUTO_LIVE", 100000) === 100000, "Non-numeric string must return safe fallback");
 
-  if (typeof Logger !== "undefined") Logger.log("ALL 8 V21.3 CONTRACT PREFLIGHT INVARIANT TESTS PASSED.");
+  if (typeof Logger !== "undefined") Logger.log("ALL V23.0 LEAN CONTRACT PREFLIGHT INVARIANT TESTS PASSED.");
   return true;
 }
 
@@ -362,8 +287,6 @@ if (typeof module !== "undefined" && module.exports) {
     numSanitize_: numSanitize_,
     calculateZerodhaMisFriction_: calculateZerodhaMisFriction_,
     aggregateClosed5mBars_: aggregateClosed5mBars_,
-    classifyTickHealth_: classifyTickHealth_,
-    computeRangePosSafe_: computeRangePosSafe_,
     safeCachePut_: safeCachePut_,
     runPreflightSuite_: runPreflightSuite_
   };

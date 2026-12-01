@@ -278,6 +278,24 @@ def fetch_fii_flows(s: requests.Session, ref_date: datetime, cutoff_date: str, l
     }
 
 
+def _parse_combineoi_csv(text: str) -> Dict[str, float]:
+    out: Dict[str, float] = {}
+    for raw_row in csv.DictReader(io.StringIO(text)):
+        row = {str(k).strip(): str(v or "").strip() for k, v in raw_row.items() if k}
+        sym = row.get("NSE Symbol", row.get("Symbol", row.get("SYMBOL", ""))).upper()
+        if not sym:
+            continue
+        try:
+            mwpl = float(row.get("MWPL", "0").replace(",", "") or 0)
+            oi_raw = row.get("Future Equivalent Open Interest") or row.get("Open Interest") or row.get("Combined Open Interest") or "0"
+            oi = float(oi_raw.replace(",", "") or 0)
+        except Exception:
+            continue
+        if mwpl > 0:
+            out[sym] = round((oi / mwpl) * 100.0, 2)
+    return out
+
+
 def fetch_mwpl_map(s: requests.Session, ref_date: datetime, cutoff_date: str, lookback_days: int = 7) -> Dict[str, float]:
     """Fetch NSE combined OI / MWPL % for F&O stocks (protects shorts from >=88% ban-zone traps)."""
     out: Dict[str, float] = {}
@@ -287,22 +305,22 @@ def fetch_mwpl_map(s: requests.Session, ref_date: datetime, cutoff_date: str, lo
         if d.weekday() >= 5 or d_str >= cutoff_date:
             continue
         ddmmyyyy = d.strftime("%d%m%Y")
-        url = f"https://nsearchives.nseindia.com/archives/nsccl/mwpl/combineoi_{ddmmyyyy}.csv"
+        zip_url = f"https://nsearchives.nseindia.com/archives/nsccl/mwpl/combineoi_{ddmmyyyy}.zip"
+        csv_url = f"https://nsearchives.nseindia.com/archives/nsccl/mwpl/combineoi_{ddmmyyyy}.csv"
         try:
-            r = s.get(url, timeout=12)
-            if r.status_code != 200 or "MWPL" not in r.text[:300].upper():
-                continue
-            for row in csv.DictReader(io.StringIO(r.text)):
-                sym = str(row.get("NSE Symbol", row.get("Symbol", row.get("SYMBOL", "")))).strip().upper()
-                if not sym:
-                    continue
-                try:
-                    mwpl = float(str(row.get("MWPL", "0")).replace(",", "").strip() or 0)
-                    oi = float(str(row.get("Open Interest", row.get("Combined Open Interest", "0"))).replace(",", "").strip() or 0)
-                except Exception:
-                    continue
-                if mwpl > 0:
-                    out[sym] = round((oi / mwpl) * 100.0, 2)
+            text = ""
+            r = s.get(zip_url, timeout=12)
+            if r.status_code == 200 and len(r.content) > 200:
+                zf = zipfile.ZipFile(io.BytesIO(r.content))
+                names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
+                if names:
+                    text = zf.read(names[0]).decode("utf-8", errors="ignore")
+            if not text:
+                rc = s.get(csv_url, timeout=12)
+                if rc.status_code == 200 and "MWPL" in rc.text[:300].upper():
+                    text = rc.text
+            if text and "MWPL" in text[:300].upper():
+                out = _parse_combineoi_csv(text)
             if out:
                 break
         except Exception:
