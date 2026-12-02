@@ -401,26 +401,34 @@ def fetch_pledge_map(s: requests.Session) -> Dict[str, float]:
 
 
 def fetch_preopen_fo(s: requests.Session) -> Dict[str, Dict[str, float]]:
+    """Fetch 09:08 pre-open IEP & gap% across all NSE EQ stocks (key=ALL, fallback key=FO)."""
     out: Dict[str, Dict[str, float]] = {}
-    try:
-        r = s.get("https://www.nseindia.com/api/market-data-pre-open?key=FO", timeout=15)
-        if r.status_code != 200:
-            return out
-        payload = r.json()
-        for item in payload.get("data", []):
-            md = item.get("metadata", {}) if isinstance(item, dict) else {}
-            sym = str(md.get("symbol", "")).strip().upper()
-            if not sym:
+    for key in ("ALL", "FO"):
+        try:
+            r = s.get(f"https://www.nseindia.com/api/market-data-pre-open?key={key}", timeout=15)
+            if r.status_code != 200:
                 continue
-            iep = float(md.get("iep", md.get("lastPrice", 0)) or 0)
-            p_chg = float(md.get("pChange", 0) or 0)
-            out[sym] = {"iep": round(iep, 2), "gap_pct": round(p_chg, 3)}
-        if out:
-            med_gap = float(np.median([v["gap_pct"] for v in out.values()]))
-            for v in out.values():
-                v["basis_shock_bps"] = round((v["gap_pct"] - med_gap) * 100.0, 1)
-    except Exception:
-        pass
+            payload = r.json()
+            rows = payload.get("data", []) if isinstance(payload, dict) else []
+            if not rows:
+                continue
+            for item in rows:
+                md = item.get("metadata", {}) if isinstance(item, dict) else {}
+                sym = str(md.get("symbol", "")).strip().upper()
+                if not sym:
+                    continue
+                iep = float(md.get("iep", md.get("lastPrice", 0)) or 0)
+                p_chg = float(md.get("pChange", 0) or 0)
+                to_cr = float(md.get("totalTurnover", 0) or 0) / 1e7
+                out[sym] = {"iep": round(iep, 2), "gap_pct": round(p_chg, 3), "preopen_to_cr": round(to_cr, 3)}
+            if out:
+                liq_gaps = [v["gap_pct"] for sym, v in out.items() if sym in CORE_SECTOR_MAP or v["preopen_to_cr"] >= 0.1]
+                med_gap = float(np.median(liq_gaps if liq_gaps else [v["gap_pct"] for v in out.values()]))
+                for v in out.values():
+                    v["basis_shock_bps"] = round((v["gap_pct"] - med_gap) * 100.0, 1)
+                break
+        except Exception:
+            continue
     return out
 
 
@@ -469,7 +477,8 @@ def parse_nse_rss_items(xml_text: str, source_tag: str, symbols_set: set[str]) -
 def parse_bulk_deals_25cr(csv_text: str, symbols_set: set[str], min_cr: float = 25.0) -> List[Dict[str, Any]]:
     if not csv_text or "Symbol" not in csv_text[:250]:
         return []
-    out: List[Dict[str, Any]] = []
+    raw_deals: List[Dict[str, Any]] = []
+    flow_by_sym: Dict[str, Dict[str, float]] = {}
     for row in csv.DictReader(io.StringIO(csv_text)):
         sym = str(row.get("Symbol", row.get("SYMBOL", ""))).strip().upper()
         if not sym:
@@ -486,7 +495,12 @@ def parse_bulk_deals_25cr(csv_text: str, symbols_set: set[str], min_cr: float = 
             continue
         side = str(row.get("Buy/Sell", "")).strip().upper()
         client = str(row.get("Client Name", "")).strip()[:60]
-        out.append({
+        agg = flow_by_sym.setdefault(sym, {"BUY": 0.0, "SELL": 0.0})
+        if side == "BUY":
+            agg["BUY"] += notional_cr
+        elif side == "SELL":
+            agg["SELL"] += notional_cr
+        raw_deals.append({
             "sym": sym,
             "source": "NSE_BULK_25CR",
             "pub_ist": str(row.get("Date", "")).strip(),
@@ -495,6 +509,14 @@ def parse_bulk_deals_25cr(csv_text: str, symbols_set: set[str], min_cr: float = 
             "excerpt": f"Qty={int(qty)} @ Rs{px:.2f} | Client={client}",
             "link": "",
         })
+    out = [
+        d for d in raw_deals
+        if not (
+            flow_by_sym[d["sym"]]["BUY"] > 0
+            and flow_by_sym[d["sym"]]["SELL"] > 0
+            and abs(flow_by_sym[d["sym"]]["BUY"] - flow_by_sym[d["sym"]]["SELL"]) < min_cr
+        )
+    ]
     out.sort(key=lambda e: -e["notional_cr"])
     return out
 
@@ -593,8 +615,9 @@ def select_dynamic_satellites(
     ban_set: set[str],
     core_set: set[str],
     max_sat: int = 15,
+    preopen_map: Optional[Dict[str, Dict[str, float]]] = None,
 ) -> List[str]:
-    """Select up to 15 liquid non-core NSE EQ movers (turnover >= 50Cr, non-ban, non-ETF)."""
+    """Select up to 15 liquid non-core NSE EQ movers (turnover >= 50Cr, non-ban, non-ETF, +preopen movers)."""
     if not bhav_today:
         return []
     filing_syms = {str(e.get("sym", "")).upper() for e in catalyst_events if e.get("sym")}
@@ -611,7 +634,11 @@ def select_dynamic_satellites(
         turnover_cr = (close * qty) / 1e7
         if close < 150.0 or close > 15000.0 or turnover_cr < 50.0 or trades < 3000:
             continue
-        score = (1000.0 if sym in filing_syms else 0.0) + min(500.0, turnover_cr) + min(250.0, ats * 0.4)
+        pre = preopen_map.get(sym, {}) if preopen_map else {}
+        pre_gap = abs(float(pre.get("gap_pct", 0.0)))
+        pre_to = float(pre.get("preopen_to_cr", 0.0))
+        pre_boost = (600.0 + min(400.0, pre_gap * 80.0)) if (pre_gap >= 1.2 and pre_to >= 0.5) else 0.0
+        score = (1000.0 if sym in filing_syms else 0.0) + pre_boost + min(500.0, turnover_cr) + min(250.0, ats * 0.4)
         scored.append((score, sym))
     scored.sort(key=lambda x: -x[0])
     return [sym for _, sym in scored[:max_sat]]
@@ -785,9 +812,9 @@ def build_quant_daily_cache(
         fo_ban = fetch_fo_ban(sess)
         pledge_map = fetch_pledge_map(sess)
         catalyst_events = harvest_primary_filings(sess, UNIVERSE_SYMBOLS, limit=20)
-        sat_symbols = select_dynamic_satellites(bhav_today, catalyst_events, set(fo_ban), core_set, max_sat=15)
         if mode == "preopen":
             preopen_map = fetch_preopen_fo(sess)
+        sat_symbols = select_dynamic_satellites(bhav_today, catalyst_events, set(fo_ban), core_set, max_sat=15, preopen_map=preopen_map)
         active_set = core_set | set(sat_symbols)
         if bhav_date and bhav_today:
             ats_hist[bhav_date] = {sym: round(v["ats"], 2) for sym, v in bhav_today.items() if sym in active_set}

@@ -548,7 +548,38 @@ function runAll() {
   }
   console.log("[PASS] Test 14: Quant_Daily_Cache 16-col round-trip, index closes, FII, satellites & Col O format verified.");
 
-  console.log("\nALL 14 v23.0 LEAN-APEX SUITES PASSED (0 FAILURES).");
+  // TEST 15: Unblocked SATELLITE Sector Resolution, TV Override & Counter-Index RS Breakouts
+  const secOverride = engine.getStockSectorInfo_("HEGAM", { tvSector: "Industrial Manufacturing", mcapCr: 18000 }, { sector: "SATELLITE" });
+  assert.strictEqual(secOverride.sector, "CAP_GOODS", "TradingView mapped sector must override generic SATELLITE label");
+  const secKeepSat = engine.getStockSectorInfo_("HEGAM", null, { sector: "SATELLITE" });
+  assert.strictEqual(secKeepSat.sector, "SATELLITE");
+
+  const hegamBars = build5mBars("2026-12-02", 328, (i, m, op) => {
+    if (i < 3) return { o: op - 5, h: op + 3, l: op - 8, c: op + 2, v: 200000 };
+    if (i < 5) return { o: op + 2, h: op + 8, l: op, c: op + 7, v: 320000 };
+    return { o: op + 7, h: op + 16, l: op + 6, c: op + 15, v: 650000 };
+  }, 6, "2026-12-01", 328);
+  const redDayMacro = { mDomestic: -0.65, mExternal: -0.20, longMult: 0.65, shortMult: 1.0, euOpenMin: 810, nqPct: -0.4, brentPct: 0 };
+  const redDayGate = { regime: "SELECTIVE_ROTATION", grossRisk: 900, longAllowed: true, shortAllowed: true, niftyChgPct: -0.86, vix: 16 };
+  const hegamSig = engine.evaluatePlaybooksV23_(
+    "HEGAM", hegamBars, 328, { dateStr: "2026-12-02", hhmm: 945, totalMinutes: 585 },
+    redDayMacro, secMock, redDayGate, baseThrot, 4.5, null, null, "NONE",
+    { sector: "SATELLITE", industry: "SAT_HEGAM", mcapCr: 18000, isFno: false, qStock: { sector: "SATELLITE", avgTradeSizeZ: 1.6, noiseAreaPct: 3.2, yzVol: 0.045, edgeSpread: 0.0008, advInr: 2e9 } },
+    null
+  );
+  assert(hegamSig && hegamSig.direction === "LONG" && hegamSig.qScore >= 63, "High-RVOL SATELLITE breakout must qualify even on -0.86% Nifty day, got " + JSON.stringify(hegamSig));
+
+  const weakSatBars = build5mBars("2026-12-02", 1000, (i, m, op) => ({ o: op, h: op + 2, l: op - 1, c: op + 1, v: 100000 }), 6, "2026-12-01", 1000);
+  const weakSatSig = engine.evaluatePlaybooksV23_(
+    "WEAKSAT", weakSatBars, 1000, { dateStr: "2026-12-02", hhmm: 945, totalMinutes: 585 },
+    redDayMacro, secMock, redDayGate, baseThrot, 3.0, null, null, "NONE",
+    { sector: "SATELLITE", industry: "SAT_WEAKSAT", mcapCr: 18000, isFno: false, qStock: { sector: "SATELLITE" } },
+    null
+  );
+  assert.strictEqual(weakSatSig, null, "Low-RVOL / weak counter-trend SATELLITE must remain blocked");
+  console.log("[PASS] Test 15: SATELLITE TV override, dynamic RS scoring & counter-index breakout gate verified.");
+
+  console.log("\nALL 15 v23.0 LEAN-APEX SUITES PASSED (0 FAILURES).");
 }
 
 runAll();

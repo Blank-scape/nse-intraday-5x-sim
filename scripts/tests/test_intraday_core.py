@@ -502,6 +502,31 @@ def test_combineoi_mwpl_leading_space_futeq_parser():
     assert mwpl["360ONE"] == 8.52
 
 
+def test_wash_bulk_filter_and_preopen_satellite_promotion():
+    from quant_factory import parse_bulk_deals_25cr, select_dynamic_satellites
+
+    bulk_csv = (
+        "Date,Symbol,Security Name,Client Name,Buy/Sell,Quantity Traded,Trade Price / Wght. Avg. Price,Remarks\n"
+        "01-DEC-2026,TEJASNET,Tejas Networks,HFT PROP,BUY,1000000,730.00,-\n"
+        "01-DEC-2026,TEJASNET,Tejas Networks,HFT PROP,SELL,1001000,730.00,-\n"
+        "01-DEC-2026,CORONA,Corona Remedies,SEPIA,SELL,5000000,1024.80,-\n"
+        "01-DEC-2026,CORONA,Corona Remedies,AXIS MF,BUY,2638563,1024.80,-\n"
+    )
+    deals = parse_bulk_deals_25cr(bulk_csv, {"CORONA", "TEJASNET"}, min_cr=25.0)
+    syms = {d["sym"] for d in deals}
+    assert "TEJASNET" not in syms, "Paired wash buy+sell churn must be suppressed"
+    assert "CORONA" in syms, "Net directional institutional flow >=25Cr must remain"
+
+    bhav = {
+        "QUIETCO": {"close": 500.0, "qty": 4000000, "trades": 12000, "ats": 333.0},  # 200Cr T-1
+        "PAYTM": {"close": 1800.0, "qty": 600000, "trades": 8000, "ats": 75.0},      # 108Cr T-1 + huge pre-open gap
+    }
+    pre = {"PAYTM": {"iep": 1750.0, "gap_pct": -2.78, "preopen_to_cr": 4.2, "basis_shock_bps": -220.0}}
+    sats = select_dynamic_satellites(bhav, [], set(), set(), max_sat=1, preopen_map=pre)
+    assert sats == ["PAYTM"], f"Liquid pre-open shock mover must be promoted to top satellite, got {sats}"
+
+
+
 
 
 

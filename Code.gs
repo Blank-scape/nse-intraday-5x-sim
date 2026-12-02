@@ -1468,8 +1468,9 @@ function getStockSectorInfo_(sym, tvItem, qStockOpt) {
     };
   }
   const rawQSec = (qStockOpt && qStockOpt.sector) ? String(qStockOpt.sector).trim().toUpperCase() : "";
-  const validQSec = (rawQSec && rawQSec !== "GENERAL" && rawQSec !== "UNKNOWN") ? rawQSec : "";
-  const resolvedSec = validQSec || ((tvItem && tvItem.tvSector) ? mapTvSectorToNse_(tvItem.tvSector) : "SATELLITE");
+  const validQSec = (rawQSec && rawQSec !== "GENERAL" && rawQSec !== "UNKNOWN" && rawQSec !== "SATELLITE") ? rawQSec : "";
+  const tvMappedSec = (tvItem && tvItem.tvSector) ? mapTvSectorToNse_(tvItem.tvSector) : "";
+  const resolvedSec = validQSec || ((tvMappedSec && tvMappedSec !== "SATELLITE") ? tvMappedSec : (rawQSec === "SATELLITE" ? "SATELLITE" : "SATELLITE"));
   const tvInd = (tvItem && tvItem.industry) ? String(tvItem.industry).trim() : "";
   const resolvedInd = (tvInd && tvInd.toUpperCase() !== "GENERAL") ? tvInd : ("SAT_" + sym);
   return { sector: resolvedSec, industry: resolvedInd, mcapCr: (tvItem && tvItem.mcapCr > 0) ? tvItem.mcapCr : 25000 };
@@ -2009,7 +2010,7 @@ function sizeVolatilityParityEven_(entryPrice, slDist, riskBudgetInr, maxLeverag
   }
   const slPct = slDist / entryPrice;
   const maxSl = getMaxSlPct_(playbookClass || "", Boolean(wideThesis));
-  if (slPct < GUARDRAILS.SL_MIN_PCT || slPct > maxSl) return { ok: false, reason: "SL_PCT" };
+  if (slPct < (GUARDRAILS.SL_MIN_PCT - 1e-6) || slPct > (maxSl + 1e-6)) return { ok: false, reason: "SL_PCT" };
 
   let qty = Math.floor((riskBudgetInr / slDist) / 2) * 2;
   const maxNotional = (equity || STARTING_CAPITAL_INR) * (maxLeverage || 5) * GUARDRAILS.MAX_SINGLE_NOTIONAL_FRAC;
@@ -2072,8 +2073,15 @@ function evaluatePlaybooksV23_(symbol, closedBars5m, prevCloseMeta, clock, macro
   const isTop2S = Boolean(sectorAnalysis && sectorAnalysis.topShort2 && sectorAnalysis.topShort2.indexOf(info.sector) !== -1);
   const isTop3S = Boolean(sectorAnalysis && sectorAnalysis.topShort3 && sectorAnalysis.topShort3.indexOf(info.sector) !== -1);
   const isTrendRegime = gateState.regime === "TREND_FULL";
-  const allowSecL = isTrendRegime ? isTop3L : isTop2L;
-  const allowSecS = isTrendRegime ? isTop3S : isTop2S;
+  const isSatellite = info.sector === "SATELLITE";
+  const rsVsNiftyL = ind.dayPct - Number(gateState.niftyChgPct || 0);
+  const rsVsNiftyS = Number(gateState.niftyChgPct || 0) - ind.dayPct;
+  const satOkL = isSatellite && (isTrendRegime ? (ind.rvol >= 1.50 && rsVsNiftyL >= 0.40) : (ind.rvol >= 1.80 && rsVsNiftyL >= 0.60));
+  const satOkS = isSatellite && (isTrendRegime ? (ind.rvol >= 1.50 && rsVsNiftyS >= 0.40) : (ind.rvol >= 1.80 && rsVsNiftyS >= 0.60));
+  const hiRsLeaderL = ind.rvol >= 2.20 && rsVsNiftyL >= 1.50;
+  const hiRsLeaderS = ind.rvol >= 2.20 && rsVsNiftyS >= 1.50;
+  const allowSecL = (isTrendRegime ? isTop3L : isTop2L) || satOkL || hiRsLeaderL;
+  const allowSecS = (isTrendRegime ? isTop3S : isTop2S) || satOkS || hiRsLeaderS;
   const isFno = metaInfo ? Boolean(metaInfo.isFno) : true;
   const bars1mOpt = (metaInfo && metaInfo.bars1m) || null;
   const nearMissSink = (metaInfo && Array.isArray(metaInfo.nearMisses)) ? metaInfo.nearMisses : null;
@@ -2184,11 +2192,12 @@ function evaluatePlaybooksV23_(symbol, closedBars5m, prevCloseMeta, clock, macro
     const atrSlFloor = Math.max(GUARDRAILS.SL_MIN_PCT, Math.min(0.0155, (GUARDRAILS.SL_DAILY_ATR_MULT * ind.dailyAtrPct) / 100)) * cmp;
     const slDist = Math.max(Math.abs(cmp - slRaw), atrSlFloor);
     const maxSl = getMaxSlPct_(playbookClass, Boolean(wideThesis));
-    if (slDist > (cmp * maxSl)) return;
+    if (slDist > (cmp * maxSl + 1e-6)) return;
 
     const slPrice = Number((direction === "LONG" ? (cmp - slDist) : (cmp + slDist)).toFixed(2));
     const slPct = (slDist / cmp) * 100;
-    const roomMult = isTier1Aligned ? 2.25 : ((isGapExhausted && playbook === "E2_VWAP_RELOAD") ? 1.75 : GUARDRAILS.T1_ROOM_MULT);
+    const isDirHiRs = (direction === "LONG" && hiRsLeaderL) || (direction === "SHORT" && hiRsLeaderS);
+    const roomMult = isTier1Aligned ? 2.25 : (isDirHiRs ? 1.85 : ((isGapExhausted && playbook === "E2_VWAP_RELOAD") ? 1.75 : GUARDRAILS.T1_ROOM_MULT));
     const remAtrPct = (roomMult * ind.dailyAtrPct) - Math.max(0, direction === "LONG" ? ind.dayPct : -ind.dayPct);
     if (!isMeanRev && remAtrPct < Math.max(0.85, slPct)) return;
 
@@ -2233,13 +2242,16 @@ function evaluatePlaybooksV23_(symbol, closedBars5m, prevCloseMeta, clock, macro
     } else {
       let gateTag = "";
       if (gateState.regime === "SELECTIVE_ROTATION" && !isMeanRev && !isTier1Aligned) {
-        if (!(direction === "LONG" ? isTop2L : isTop2S) && ind.rvol < 2.2) {
+        if (!(direction === "LONG" ? (isTop2L || satOkL) : (isTop2S || satOkS)) && ind.rvol < 2.2) {
           if (!nearMissSink) return;
           gateTag = "TOP2";
         }
       }
       let q = 0;
-      const rankEff = direction === "LONG" ? offRank : (10 - offRank);
+      const dirRsVsNifty = direction === "LONG" ? rsVsNiftyL : rsVsNiftyS;
+      const rankEff = isSatellite
+        ? (dirRsVsNifty >= 2.5 ? 1 : (dirRsVsNifty >= 1.2 ? 2 : (dirRsVsNifty >= 0.4 ? 3 : 4)))
+        : (direction === "LONG" ? offRank : (10 - offRank));
       q += ({ 1: 25, 2: 21, 3: 14, 4: 8 }[rankEff] || 4);
       q += (ind.rvol <= 3.50 || isMeanRev || Math.abs(ind.extAtr) <= 0.80)
         ? (8 + (14 * clamp((ind.rvol - 1.20) / 1.30, 0, 1)))
@@ -2308,12 +2320,16 @@ function evaluatePlaybooksV23_(symbol, closedBars5m, prevCloseMeta, clock, macro
   }
 
   const nChg = gateState.niftyChgPct;
-  const niftyOkE1L = nChg >= 0.18 || (isTier1Bull && nChg > -1.00);
-  const niftyOkE1S = nChg <= -0.18 || (isTier1Bear && nChg < 1.20);
-  const niftyOkE2L = nChg >= 0.35 || (isTier1Bull && nChg > -1.00);
-  const niftyOkE2S = nChg <= -0.22 || (isTier1Bear && nChg < 1.20);
-  const niftyOkE3L = nChg >= 0.25 || (isTier1Bull && nChg > -1.00);
-  const niftyOkE3S = nChg <= -0.25 || (isTier1Bear && nChg < 1.20);
+  const secPosLead = secChgNow !== null && secChgNow >= 0.20;
+  const secNegLead = secChgNow !== null && secChgNow <= -0.20;
+  const counterTrendLongOk = nChg > -1.25 && (secPosLead || hiRsLeaderL);
+  const counterTrendShortOk = nChg < 1.25 && (secNegLead || hiRsLeaderS);
+  const niftyOkE1L = nChg >= 0.18 || (isTier1Bull && nChg > -1.00) || counterTrendLongOk;
+  const niftyOkE1S = nChg <= -0.18 || (isTier1Bear && nChg < 1.20) || counterTrendShortOk;
+  const niftyOkE2L = nChg >= 0.35 || (isTier1Bull && nChg > -1.00) || counterTrendLongOk;
+  const niftyOkE2S = nChg <= -0.22 || (isTier1Bear && nChg < 1.20) || counterTrendShortOk;
+  const niftyOkE3L = nChg >= 0.25 || (isTier1Bull && nChg > -1.00) || counterTrendLongOk;
+  const niftyOkE3S = nChg <= -0.25 || (isTier1Bear && nChg < 1.20) || counterTrendShortOk;
 
   const slAtrL = Math.max(GUARDRAILS.SL_MIN_PCT, Math.min(isTier1Bull ? GUARDRAILS.SL_PLAYBOOK_A_MAX_PCT : GUARDRAILS.SL_MAX_PCT, (GUARDRAILS.SL_DAILY_ATR_MULT * ind.dailyAtrPct) / 100)) * cmp;
   const slAtrS = Math.max(GUARDRAILS.SL_MIN_PCT, Math.min(isTier1Bear ? GUARDRAILS.SL_PLAYBOOK_A_MAX_PCT : GUARDRAILS.SL_MAX_PCT, (GUARDRAILS.SL_DAILY_ATR_MULT * ind.dailyAtrPct) / 100)) * cmp;
