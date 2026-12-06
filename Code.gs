@@ -2,7 +2,7 @@
  * ============================================================================
  * PRODUCTION v23.0 LEAN-APEX - PURE INTRADAY 5X LONG/SHORT ENGINE
  * ----------------------------------------------------------------------------
- * Isolated for: NSE_1L_Aggressive_Trading_Master_Ledger_Nov2026 copy
+ * Engine:       5x MIS Intraday Long/Short Simulation (Google Apps Script + Sheets)
  * Architecture: Dual-Cadence Heartbeat (Inline 5m Entry + 1m Execution/Exit)
  *               Non-blocking Network I/O & AI -> Bounded <4s LockService Commit
  * Sizing:       Dynamic % Equity Risk (1.05%/0.90%/0.60%) + HWM Throttle + 0.33x Cap

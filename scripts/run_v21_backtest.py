@@ -27,7 +27,7 @@ from intraday_core import (
     simulate_trade_honest,
 )
 
-CACHE_PATH = Path(r"<LOCAL_REPO_PATH>")
+CACHE_PATH = Path(__file__).resolve().parent / "yf_v21_nse5m_cache.pkl"
 
 UNIVERSE = {
     # IT

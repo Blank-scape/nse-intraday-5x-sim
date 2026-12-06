@@ -19,7 +19,7 @@ from intraday_core import (
     compute_decoupled_macro,
 )
 
-FAST_CTX_PATH = Path(r"<LOCAL_REPO_PATH>")
+FAST_CTX_PATH = Path(__file__).resolve().parent / "fast_45d_ctx.pkl"
 
 
 def run_final_intraday_core_audit(q_cutoff=68.0, expiry_rv=2.2):

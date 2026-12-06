@@ -3,7 +3,7 @@ import pickle
 import yfinance as yf
 import pandas as pd
 
-CACHE_PATH = r"<LOCAL_REPO_PATH>"
+CACHE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "yf_v21_nse5m_cache.pkl")
 
 STOCKS = [
     # IT

@@ -6,3 +6,9 @@ __pycache__/
 node_modules/
 scratch/
 *.log
+AGENTS.md
+scripts/_probe_models.py
+scripts/ai_code_bughunt.py
+scripts/ai_strategy_audit.py
+scripts/ai_strategy_audit_report.md
+scripts/v21_code_bughunt_report.md

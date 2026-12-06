@@ -14,7 +14,7 @@ import pinpoint_pf2_gap as pg
 import run_v21_backtest as rvb
 from intraday_core import ZerodhaMisFriction, detect_nse_band_wall
 
-FAST_CTX_PATH = Path(r"<LOCAL_REPO_PATH>")
+FAST_CTX_PATH = Path(__file__).resolve().parent / "fast_45d_ctx.pkl"
 
 
 def run_v21_combo(
