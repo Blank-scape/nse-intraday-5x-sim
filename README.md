@@ -40,8 +40,10 @@ nse-intraday-5x-sim/
 │   ├── run_step1_baselines.py     # Baseline ablation runner
 │   ├── run_step2_ablation.py      # Feature ablation runner
 │   └── run_step4_calibration.py   # Calibration runner
-└── test/
-    └── verify_v23_lean_apex.js    # 15-suite Node.js verification harness
+├── test/
+│   └── verify_v23_lean_apex.js    # 15-suite Node.js verification harness
+├── ARCHITECTURE.md                # Detailed engine, sheet contract, risk & factory spec
+└── CHANGELOG.md                   # Release history (v22.0 - v23.0)
 ```
 
 ---
