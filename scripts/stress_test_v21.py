@@ -130,5 +130,5 @@ def run_final_intraday_core_audit(q_cutoff=68.0, expiry_rv=2.2):
 
 
 if __name__ == "__main__":
-    for q in [64.0, 68.0, 72.0]:
+    for q in [66.0, 70.0, 72.0]:
         run_final_intraday_core_audit(q_cutoff=q)

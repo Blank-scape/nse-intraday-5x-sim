@@ -45,6 +45,21 @@ def anti_ruin_throttle(equity: float, rolling_pf: float = 1.2, peak_equity: floa
     }
 
 
+def nudge_odd_stop(px: float, direction: str, buf_inr: float = 0.15, tick_size: float = 0.05) -> float:
+    """
+    Nudge stop losses within `buf_inr` of any .00 / .50 round-number stop-hunt cluster
+    further away from entry onto a valid tick (> buf_inr away from all .50 multiples).
+    """
+    if px <= 0:
+        return round(float(px), 2)
+    nearest_half = round(float(px) * 2.0) / 2.0
+    if abs(float(px) - nearest_half) <= (buf_inr + 1e-9):
+        offset = math.ceil((buf_inr + tick_size - 1e-9) / tick_size) * tick_size
+        shifted = (nearest_half - offset) if direction == "LONG" else (nearest_half + offset)
+        return round(shifted, 2)
+    return round(round(float(px) / tick_size) * tick_size, 2)
+
+
 def size_vol_parity_v21(
     entry_px: float,
     sl_px: float,

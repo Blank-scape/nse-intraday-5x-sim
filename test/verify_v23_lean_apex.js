@@ -231,11 +231,11 @@ function build5mBars(dateStr, basePx, fn, count, prevDayDate, prevBasePx) {
 }
 
 function runAll() {
-  console.log("=== v24.0 APEX-PRIME VERIFICATION SUITE ===");
+  console.log("=== v24.1 APEX-PRIME VERIFICATION SUITE ===");
 
   // TEST 1: Lean 7-Tab Contract & Zero Bloat Verification
   engine.runPreflightSuite_();
-  assert.strictEqual(engine.ENGINE_VERSION, "v24.0-APEX-PRIME");
+  assert.strictEqual(engine.ENGINE_VERSION, "v24.1-APEX-PRIME");
   assert.strictEqual(Object.keys(contract.TAB_SCHEMAS).length, 7);
   assert.strictEqual(engine.scoreMetaAndBetaV22_, undefined, "Dead Meta-L2 must be removed");
   assert.strictEqual(engine.logShadowP3Event_, undefined, "Dead Shadow P3 must be removed");
@@ -257,7 +257,7 @@ function runAll() {
 
   // TEST 3: 3-Regime 2026 Pre-CAS Switch, Expiry Calendar & EU DST
   assert.strictEqual(engine.getSessionTimings_("2026-12-04").eodMlimit, 1507);
-  assert.strictEqual(engine.getSessionTimings_("2026-12-07").eodMlimit, 1520);
+  assert.strictEqual(engine.getSessionTimings_("2026-12-07").eodMlimit, 1515);
   assert.strictEqual(engine.isNseExpiryDay_("2026-12-01"), "NIFTY_WEEKLY");
   assert.strictEqual(engine.getEuOpenIstMinutes_(new Date("2026-07-01T06:00:00Z")), 750);
   assert.strictEqual(engine.getEuOpenIstMinutes_(new Date("2026-12-01T06:00:00Z")), 810);
@@ -372,8 +372,8 @@ function runAll() {
   const pbBMfe = engine.evaluateApexExitStep_(tkB, 999.5, [], null, 2.0, 1000, -0.05, { dateStr: "2026-12-01", hhmm: 1110, epochSec: 1000 + 66 * 60 }, { initSl: 990, peakFav: 1002, playbookClass: "PB_B_TECH", filledSec: 1000, slUpdatedSec: 1000 }, null);
   assert.strictEqual(pbBMfe.reason, "MFE_TIME_STOP_65M");
 
-  const slFirst = engine.evaluateApexExitStep_(tkB, 989.5, [], null, 2.0, 1000, -1.0, { dateStr: "2026-12-07", hhmm: 1520, epochSec: 9000 }, wmB, null);
-  assert.strictEqual(slFirst.reason, "SL_HIT", "Hard SL must precede EOD_1520 flatten");
+  const slFirst = engine.evaluateApexExitStep_(tkB, 989.5, [], null, 2.0, 1000, -1.0, { dateStr: "2026-12-07", hhmm: 1515, epochSec: 9000 }, wmB, null);
+  assert.strictEqual(slFirst.reason, "SL_HIT", "Hard SL must precede EOD_1515 flatten");
   console.log("[PASS] Test 7: Two-step +1.0R/-0.25R lock, +1.35R Net BE, PB A/B split & SL-before-EOD verified.");
 
   // TEST 8: callGeminiPersona_ Timeout Cap, Cross-Model Key Rotation & Log Redaction
@@ -978,10 +978,10 @@ function runAll() {
   // Simulate GAS V8 bundle where Code.gs (File #1) runs before Contract_And_Tests.gs (File #2) without require()
   vm.runInContext(codeSrc + "\n;\n" + contractSrc, gasSandbox);
   const gasExports = vm.runInContext("({ ENGINE_VERSION, GUARDRAILS, NSE_HOLIDAYS, STRATEGY_CONTRACT, runPreflightSuite_ })", gasSandbox);
-  assert.strictEqual(gasExports.ENGINE_VERSION, "v24.0-APEX-PRIME", "GAS V8 File-#1 load must evaluate ENGINE_VERSION without TDZ");
+  assert.strictEqual(gasExports.ENGINE_VERSION, "v24.1-APEX-PRIME", "GAS V8 File-#1 load must evaluate ENGINE_VERSION without TDZ");
   assert(gasExports.GUARDRAILS && gasExports.GUARDRAILS.SL_MIN_PCT === 0.0085, "GAS V8 File-#1 load must initialize GUARDRAILS via hoisted getStrategyContract_()");
   assert(gasExports.NSE_HOLIDAYS && gasExports.NSE_HOLIDAYS["2026-01-26"] === true, "GAS V8 File-#1 load must initialize NSE_HOLIDAYS");
-  assert.strictEqual(gasExports.STRATEGY_CONTRACT.engine_version, "v24.0-APEX-PRIME", "STRATEGY_CONTRACT must also initialize cleanly in File-#2");
+  assert.strictEqual(gasExports.STRATEGY_CONTRACT.engine_version, "v24.1-APEX-PRIME", "STRATEGY_CONTRACT must also initialize cleanly in File-#2");
   assert.strictEqual(gasExports.runPreflightSuite_(), true, "runPreflightSuite_ must pass in GAS V8 File-#1 -> File-#2 load order");
 
   const t25Env = installMockEnv({ engineMode: "AUTO_LIVE", initialProps: { GEMINI_API_KEYS: "AIzaT25Key" } });
@@ -1053,7 +1053,113 @@ function runAll() {
   }
   console.log("[PASS] Test 25: GAS V8 TDZ hoisting, TradingView query/slug reverse-mapping, and Fill_Latency_Sec (+300s) verified.");
 
-  console.log("\nALL 25 v24.0 APEX-PRIME SUITES PASSED (0 FAILURES).");
+  // === TEST 26: v24.1 Production Hardening Suite ===
+  // 26A: Multi-day holiday backward expiry shift & 2027 holiday updates
+  assert.strictEqual(engine.isNseExpiryDay_("2027-03-22"), "NONE", "Updated 2027-03-22 holiday");
+  assert.strictEqual(engine.isNseExpiryDay_("2027-04-12", { "2027-04-13": true, "2027-04-14": true, "2027-04-15": true }), "NIFTY_WEEKLY", "Must shift past consecutive Tue+Wed+Thu holidays to Mon");
+
+  // 26B: Odd-decimal stop nudge (.00/.50 avoided by >0.15)
+  assert.strictEqual(engine.nudgeOddStop_(1000.00, "LONG"), 999.80);
+  assert.strictEqual(engine.nudgeOddStop_(1000.50, "SHORT"), 1000.70);
+  assert.strictEqual(engine.nudgeOddStop_(999.75, "LONG"), 999.75);
+
+  // 26C: E2_VWAP_RELOAD & E3_PM_MOMENTUM disabled by contract
+  const middayBars = build5mBars("2026-12-01", 690, (i, m, op) => ({ o: op, h: op + 1.5, l: op - 0.5, c: op + 1.0, v: 90000 }), 12, "2026-11-30", 1000);
+  const e2Disabled = engine.evaluatePlaybooksV23_("INFY", middayBars, 1000, { dateStr: "2026-12-01", hhmm: 1130, totalMinutes: 690 }, baseMacro, secMock, baseGate, { equity: 100000, maxLeverage: 5, riskMult: 1.0, paperOnly: false }, 2.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true }, null);
+  assert.strictEqual(e2Disabled, null, "E2_VWAP_RELOAD must stay disabled in v24.1");
+
+  // 26D: Flash-spike freeze (30m) & 42->52 2-bar CASH_SHIELD exit hysteresis
+  const spikeBars26 = grindBars.concat([{ ts: 1764482400, dateStr: "2026-11-30", minutesIst: 605, o: 25820, h: 26350, l: 25810, c: 25830, v: 200000 }]);
+  const gFlash = engine.evaluatePredictabilityShield_(
+    { dateStr: "2026-11-30", hhmm: 1010, totalMinutes: 610 },
+    { price: 25830, prevClose: 25600, officialPrevClose: 25600, bars: spikeBars26 }, null,
+    { price: 15, prevClose: 15 }, { bSec: 0.78, spreadPct: 2.2 },
+    { netPnl: 0, openMtm: 0, consecutiveLosses: 0, totalEntriesToday: 0, totalEntriesMonth: 0, liveEquity: 100000 },
+    { date: "2026-11-30", regime: "TREND_FULL", consecUp: 0 }
+  );
+  assert.strictEqual(gFlash.regime, "UNPREDICTABLE_CASH_SHIELD", "30m flash spike must freeze into CASH_SHIELD");
+
+  const gExitShield1 = engine.evaluatePredictabilityShield_(
+    { dateStr: "2026-11-30", hhmm: 1015, totalMinutes: 615 },
+    { price: 25820, prevClose: 25600, officialPrevClose: 25600, bars: grindBars }, null,
+    { price: 15, prevClose: 15 }, { bSec: 0.78, spreadPct: 2.2 },
+    { netPnl: 0, openMtm: 0, consecutiveLosses: 0, totalEntriesToday: 0, totalEntriesMonth: 0, liveEquity: 100000 },
+    { date: "2026-11-30", regime: "UNPREDICTABLE_CASH_SHIELD", consecUp: 0 }
+  );
+  assert.strictEqual(gExitShield1.regime, "UNPREDICTABLE_CASH_SHIELD", "Bar 1 >= 52 from CASH_SHIELD must hold");
+  assert.strictEqual(gExitShield1.consecUp, 1);
+  const gExitShield2 = engine.evaluatePredictabilityShield_(
+    { dateStr: "2026-11-30", hhmm: 1020, totalMinutes: 620 },
+    { price: 25820, prevClose: 25600, officialPrevClose: 25600, bars: grindBars }, null,
+    { price: 15, prevClose: 15 }, { bSec: 0.78, spreadPct: 2.2 },
+    { netPnl: 0, openMtm: 0, consecutiveLosses: 0, totalEntriesToday: 0, totalEntriesMonth: 0, liveEquity: 100000 },
+    gExitShield1
+  );
+  assert.notStrictEqual(gExitShield2.regime, "UNPREDICTABLE_CASH_SHIELD", "Bar 2 >= 52 exits CASH_SHIELD");
+
+  // 26E: slUpdatedSec ratcheting never hides initSl breach on 1m bars
+  const b1Spike = [{ ts: 2050, o: 998, h: 1014, l: 988, c: 1006, v: 1000 }];
+  const wmRatchet = { initSl: 990, filledSec: 1000, slUpdatedSec: 2060, peakFav: 1012, peakAdv: 999, playbookClass: "PB_B_TECH" };
+  const tkRatchet = { tradeId: "T_26E", dateIssued: "2026-12-01", symbol: "INFY", direction: "LONG", entryPrice: 1000, stopLoss: 1002, qty: 10, exitState: "TRUE_NET_BE", stageInitTs: 1000 };
+  const initBreach = engine.evaluateApexExitStep_(tkRatchet, 1006, [], null, 2.0, 1000, 0.5, { dateStr: "2026-12-01", hhmm: 1020, epochSec: 2100 }, wmRatchet, b1Spike);
+  assert.strictEqual(initBreach.action, "CLOSE_FULL");
+  assert.strictEqual(initBreach.reason, "SL_HIT_1M_WICK", "initSl breach on 1m bar must trigger even if b1.ts <= slUpdatedSec");
+
+  // 26F: Idle-afternoon cutoff, safe JSON pruning, P0B materiality + thinkingLevel=medium, and Section 2B DET KPIs
+  const v26Env = installMockEnv({ engineMode: "AUTO_LIVE", initialProps: { GEMINI_API_KEYS: "AIzaKey26" } });
+  try {
+    // Save LAST_GATE_STATE with tradesExhausted = true and call masterHeartbeat1m_ at 13:10 (not % 15) -> 0 HTTP fetches
+    engine.writeCacheRowsToSheet_(v26Env.ss, {
+      as_of_date: "2026-12-01", fo_ban: [], catalyst_events: [{ sym: "LT", title: "LT wins Rs 4200Cr defense order from MoD" }],
+      model_params: { sec_list: { A: "1", B: "2", C: "3", LT: "NO BAND" }, stock_daily_meta: { LT: [4100, 2.3, 1.5] } },
+      stocks: [{ Symbol: "LT", Sector: "CAP_GOODS", ADV_INR: 5e9, PreOpen_Gap_pct: 0.4, Avg_Trade_Size_Z: 1.9 }]
+    });
+    v26Env.ss.getSheetByName("_STATE_STORE").appendRow(["LAST_GATE_STATE", JSON.stringify({ date: "2026-12-01", regime: "TREND_FULL", tradesExhausted: true, hardBreaker: false }), "2026-12-01 13:05:00"]);
+    let httpCallsIdle = 0;
+    let seenP0bThinking = "";
+    let seenP0bMaxTok = 0;
+    v26Env.setHttpRouter((url, opts) => {
+      if (url.includes("generativelanguage")) {
+        const b = JSON.parse(opts.payload);
+        seenP0bThinking = b.generationConfig && b.generationConfig.thinkingConfig && b.generationConfig.thinkingConfig.thinkingLevel;
+        seenP0bMaxTok = b.generationConfig && b.generationConfig.maxOutputTokens;
+        return {
+          code: 200,
+          body: JSON.stringify({
+            candidates: [{ content: { parts: [{ text: JSON.stringify({
+              session_bias: "BULLISH", index_surety_pct: 75, regime_hint: "TREND", avoid_sectors: [],
+              cards: [
+                { ticker: "LT", bias: "BULLISH", catalyst_type: "ORDER_WIN", materiality_tier: "HIGH", is_post_close_fresh: true, priced_in_risk: "LOW", bear_counter_thesis: "Execution delays could compress FY27 margins.", source_tag: "NSE_PRIMARY", quote_span: "LT wins Rs 4200Cr defense order from MoD", summary: "Rs 4200Cr order" },
+                { ticker: "INFY", bias: "BULLISH", catalyst_type: "ORDER_WIN", materiality_tier: "HIGH", is_post_close_fresh: true, priced_in_risk: "HIGH", bear_counter_thesis: "Already rallied 8%.", source_tag: "NSE_PRIMARY", quote_span: "LT wins Rs 4200Cr defense order from MoD", summary: "Priced in" }
+              ],
+              trap_blacklist: []
+            }) }] } }]
+          })
+        };
+      }
+      httpCallsIdle++;
+      return { code: 200, body: "{}" };
+    });
+    engine.masterHeartbeat1m_(false, false, { nowDate: new Date("2026-12-01T13:10:00+05:30") });
+    assert.strictEqual(httpCallsIdle, 0, "Idle exhausted afternoon (non-15m mark) must make 0 HTTP calls");
+
+    const p0bRes26 = engine.runP0BPreMarketThesis_(v26Env.ss, engine.getIstClock_(new Date("2026-12-01T08:45:00+05:30")), v26Env.cache, v26Env.props);
+    assert.strictEqual(seenP0bThinking, "medium", "P0B_THESIS must use thinkingLevel=medium on Flash");
+    assert.strictEqual(seenP0bMaxTok, 3200, "P0B_THESIS must allocate 3200 output tokens");
+    assert.strictEqual(p0bRes26.cards.length, 1);
+    assert.strictEqual(p0bRes26.cards[0].tier, "TIER_1_EVENT", "HIGH materiality + fresh + bear_counter_thesis -> TIER_1_EVENT");
+
+    engine.rewireDashboardSection2B_(v26Env.ss);
+    const f14Lbl = String(v26Env.ss.getSheetByName("Portfolio_Dashboard").getRange("F14").getValue());
+    const f16Lbl = String(v26Env.ss.getSheetByName("Portfolio_Dashboard").getRange("F16").getValue());
+    assert.strictEqual(f14Lbl, "Total Det Entries");
+    assert.strictEqual(f16Lbl, "Avg Fill Latency (s)");
+  } finally {
+    v26Env.restore();
+  }
+  console.log("[PASS] Test 26: v24.1 timings, multi-holiday shift, odd stop nudge, E2/E3 off, flash freeze, 42->52 shield, initSl 1m, idle cutoff & P0B materiality verified.");
+
+  console.log("\nALL 26 v24.1 APEX-PRIME SUITES PASSED (0 FAILURES).");
 }
 
 runAll();

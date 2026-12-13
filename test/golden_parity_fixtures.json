@@ -1,5 +1,5 @@
 {
-  "schema_version": "24.0.0",
+  "schema_version": "24.1.0",
   "count": 15,
   "fixtures": [
     {
@@ -235,7 +235,7 @@
         "dateStr": "2026-12-08"
       },
       "expected": {
-        "eodMlimit": 1520,
+        "eodMlimit": 1515,
         "eodAudit": 1546,
         "expiryType": "NIFTY_WEEKLY",
         "euOpenMin": 810

@@ -162,7 +162,7 @@ def build_golden_fixtures() -> dict:
         },
     })
 
-    return {"schema_version": "24.0.0", "count": len(fixtures), "fixtures": fixtures}
+    return {"schema_version": "24.1.0", "count": len(fixtures), "fixtures": fixtures}
 
 
 def main() -> None:

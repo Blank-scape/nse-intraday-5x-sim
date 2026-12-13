@@ -16,6 +16,7 @@ from .regime_and_engines import (
 )
 from .risk_and_exits import (
     anti_ruin_throttle,
+    nudge_odd_stop,
     size_vol_parity_v21,
     simulate_trade_honest,
 )
@@ -71,6 +72,7 @@ __all__ = [
     "evaluate_predictability_shield_v21",
     "evaluate_v21_engines",
     "anti_ruin_throttle",
+    "nudge_odd_stop",
     "size_vol_parity_v21",
     "simulate_trade_honest",
 ]

@@ -17,43 +17,46 @@ import math
 
 
 DEFAULT_NSE_HOLIDAYS = {
-    "2026-10-02",  # Gandhi Jayanti
-    "2026-10-20",  # Dussehra
-    "2026-11-08",  # Diwali (Sunday)
-    "2026-11-10",  # Diwali Balipratipada (Tuesday -> shifts weekly Nifty expiry to Monday 2026-11-09!)
-    "2026-11-24",  # Guru Nanak Jayanti (if weekday; calendar placeholder)
-    "2026-12-25",  # Christmas
+    "2026-01-26", "2026-03-03", "2026-03-26", "2026-03-31",
+    "2026-04-03", "2026-04-14", "2026-05-01", "2026-05-28",
+    "2026-06-26", "2026-09-14", "2026-10-02", "2026-10-20",
+    "2026-11-08", "2026-11-10", "2026-11-24", "2026-12-25",
+    "2027-01-26", "2027-03-06", "2027-03-10", "2027-03-22",
+    "2027-03-26", "2027-04-14", "2027-04-15", "2027-04-19",
+    "2027-05-01", "2027-05-17", "2027-06-16", "2027-08-15",
+    "2027-10-02", "2027-10-10", "2027-10-29", "2027-11-14",
+    "2027-12-25",
 }
 
 
 def is_nse_expiry_day(date_str: str, holiday_dates: Optional[Set[str]] = None) -> str:
     """
-    2026 SEBI Expiry Calendar:
-    - NSE Nifty Weekly / Monthly shifted to Tuesday (shifts back to Monday if Tuesday is a holiday).
-    - BSE Sensex Weekly on Thursday (shifts back to Wednesday if Thursday is a holiday).
+    2026/2027 SEBI Expiry Calendar (multi-day holiday shift aware):
+    - NSE Nifty Weekly / Monthly on Tuesday (walks backward past consecutive holidays/weekends).
+    - BSE Sensex Weekly on Thursday (walks backward past consecutive holidays/weekends).
     """
     holidays = holiday_dates if holiday_dates is not None else DEFAULT_NSE_HOLIDAYS
-    dt = datetime.strptime(date_str[:10], "%Y-%m-%d").date()
-    wd = dt.weekday()  # Mon=0, Tue=1, Wed=2, Thu=3, Fri=4
+    ds = str(date_str or "")[:10]
+    dt = datetime.strptime(ds, "%Y-%m-%d").date()
+    if ds in holidays or dt.weekday() >= 5:
+        return "NONE"
 
-    # Check if Tuesday or shifted-Monday for Nifty
-    is_tue = wd == 1 and date_str not in holidays
-    next_day = dt.fromordinal(dt.toordinal() + 1).strftime("%Y-%m-%d")
-    is_shifted_mon = wd == 0 and (next_day in holidays) and (date_str not in holidays)
+    def _effective_trading_day(target_dt):
+        cur = target_dt
+        while cur.weekday() >= 5 or cur.strftime("%Y-%m-%d") in holidays:
+            cur = cur.fromordinal(cur.toordinal() - 1)
+        return cur
 
-    if is_tue or is_shifted_mon:
-        # Check whether this Tuesday (or shifted Monday) is the Monthly expiry
-        # Look ahead 7 days from target Tuesday
-        ref_tue = dt if wd == 1 else dt.fromordinal(dt.toordinal() + 1)
-        next_tue = ref_tue.fromordinal(ref_tue.toordinal() + 7)
-        if next_tue.month != ref_tue.month:
-            return "MONTHLY_EXPIRY"
-        return "NIFTY_WEEKLY"
+    for offset in range(7):
+        cand = dt.fromordinal(dt.toordinal() + offset)
+        if cand.weekday() == 1 and _effective_trading_day(cand) == dt:
+            next_tue = cand.fromordinal(cand.toordinal() + 7)
+            return "MONTHLY_EXPIRY" if next_tue.month != cand.month else "NIFTY_WEEKLY"
 
-    is_thu = wd == 3 and date_str not in holidays
-    is_shifted_wed = wd == 2 and (next_day in holidays) and (date_str not in holidays)
-    if is_thu or is_shifted_wed:
-        return "SENSEX_WEEKLY"
+    for offset in range(7):
+        cand = dt.fromordinal(dt.toordinal() + offset)
+        if cand.weekday() == 3 and _effective_trading_day(cand) == dt:
+            return "SENSEX_WEEKLY"
 
     return "NONE"
 
@@ -379,8 +382,29 @@ def evaluate_predictability_shield_v21(
         or vix_val >= 24.5
     )
 
+    # 30m Nifty flash-spike freeze: wide spike bar (>= 3.0 * ATR5m) with >= 60% wick fraction
+    flash_freeze = False
+    if len(today_nifty) >= 3:
+        trs_n = []
+        for idx_n, bn in enumerate(today_nifty):
+            rng_n = float(bn["h"]) - float(bn["l"])
+            if idx_n > 0:
+                pc_n = float(today_nifty[idx_n - 1]["c"])
+                trs_n.append(max(rng_n, abs(float(bn["h"]) - pc_n), abs(float(bn["l"]) - pc_n)))
+            else:
+                trs_n.append(rng_n)
+        atr5m_n = sum(trs_n[-14:]) / max(1, min(14, len(trs_n)))
+        if atr5m_n > 0:
+            for bn in today_nifty[-6:]:
+                rng_b = float(bn["h"]) - float(bn["l"])
+                if rng_b >= (3.0 * atr5m_n) and rng_b > 0:
+                    wick_b = max(float(bn["h"]) - max(float(bn["o"]), float(bn["c"])), min(float(bn["o"]), float(bn["c"])) - float(bn["l"]))
+                    if (wick_b / rng_b) >= 0.60:
+                        flash_freeze = True
+                        break
+
     # Raw regime from current score
-    if hard_cash:
+    if hard_cash or flash_freeze:
         raw_regime = "CASH_SHIELD"
     elif p_score >= 68 and not orb_megaphone:
         raw_regime = "TREND_FULL"
@@ -389,16 +413,25 @@ def evaluate_predictability_shield_v21(
     else:
         raw_regime = "CASH_SHIELD"
 
-    # Hysteresis on upgrades
+    # Hysteresis on upgrades + 42 -> 52 2-bar exit deadband from CASH_SHIELD
     prev_reg = prev_gate.get("regime", "SELECTIVE_ROTATION")
     consec_up = int(prev_gate.get("consec_up", 0))
     order = {"CASH_SHIELD": 0, "SELECTIVE_ROTATION": 1, "TREND_FULL": 2}
-    if hard_cash:
+    if hard_cash or flash_freeze:
         regime = "CASH_SHIELD"
         consec_up = 0
     elif order[raw_regime] > order.get(prev_reg, 0):
-        # Need 2 consecutive bars to upgrade unless market just opened (< 09:40 IST)
-        if clock_min <= 580 or consec_up + 1 >= 2:
+        if prev_reg == "CASH_SHIELD":
+            if p_score >= 52 and (consec_up + 1) >= 2:
+                regime = raw_regime
+                consec_up = 0
+            elif p_score >= 52:
+                regime = "CASH_SHIELD"
+                consec_up += 1
+            else:
+                regime = "CASH_SHIELD"
+                consec_up = 0
+        elif clock_min <= 580 or consec_up + 1 >= 2:
             regime = raw_regime
             consec_up = 0
         else:
@@ -461,6 +494,8 @@ def evaluate_v21_engines(
     unstarve_q: Optional[bool] = False,
     unlock_top3_trend: Optional[bool] = False,
     unlock_e3_steady: Optional[bool] = False,
+    enable_e2: bool = False,
+    enable_e3: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """
     Evaluates the 3 Core Intraday Engines & computes deterministic Q_Score (0..100).
@@ -499,6 +534,7 @@ def evaluate_v21_engines(
     thesis_tier = (thesis_card or {}).get("tier", "NONE").upper()
     in_last_30 = minutes >= 885
     from .microstructure import detect_nse_band_wall
+    from .risk_and_exits import nudge_odd_stop
     band = detect_nse_band_wall(prim["day_pct"], is_fno, in_last_30)
 
     candidates = []
@@ -527,7 +563,15 @@ def evaluate_v21_engines(
         max_sl_pct = 0.0220 if wide_thesis else 0.0185
         if sl_dist > price * max_sl_pct:
             return
-        sl_px = round(price - sl_dist, 2) if direction == "LONG" else round(price + sl_dist, 2)
+        sl_px_raw = round(price - sl_dist, 2) if direction == "LONG" else round(price + sl_dist, 2)
+        sl_px = nudge_odd_stop(sl_px_raw, direction)
+        max_sl_abs = price * max_sl_pct + 1e-6
+        min_sl_abs = price * 0.0085 - 1e-6
+        if abs(price - sl_px) > max_sl_abs:
+            sl_alt = nudge_odd_stop(sl_px_raw, "SHORT" if direction == "LONG" else "LONG")
+            alt_dist = abs(price - sl_alt)
+            sl_px = sl_alt if (min_sl_abs <= alt_dist <= max_sl_abs) else sl_px_raw
+        sl_dist = abs(price - sl_px)
         sl_pct = (sl_dist / price) * 100.0
 
         # Remaining Daily ATR Room Guard for trend continuations
@@ -690,9 +734,9 @@ def evaluate_v21_engines(
                     try_add("SHORT", "E1_ORB_DRIVE", price + d_s, wide_thesis=False)
 
     # =========================================================================
-    # ENGINE 2: E2_VWAP_RELOAD_SYMPATHY (10:15 - 13:35 IST, minutes 615..815)
+    # ENGINE 2: E2_VWAP_RELOAD_SYMPATHY (Disabled by default in v24.1: PF 0.28)
     # =========================================================================
-    if 615 <= minutes <= 815:
+    if enable_e2 and 615 <= minutes <= 815:
         is_lull = 705 <= minutes < 780
         e2_adx = 23.0 if is_lull else 21.0
         e2_rvol = 1.65 if is_lull else 1.45
@@ -707,10 +751,10 @@ def evaluate_v21_engines(
                     try_add("SHORT", "E2_VWAP_RELOAD", sl_atr, wide_thesis=False)
 
     # =========================================================================
-    # ENGINE 3: E3_FIRST30M_FINAL_MOMENTUM (Coiled Midday OR Steady Trend Continuation, 12:45-14:30)
+    # ENGINE 3: E3_FIRST30M_FINAL_MOMENTUM (Disabled by default in v24.1: 0 triggers)
     # =========================================================================
     pm_start = max(765, eu_open_min - 30)
-    if pm_start <= minutes <= 870:
+    if enable_e3 and pm_start <= minutes <= 870:
         coil_ratio = 0.65 if (minutes >= 825 and expiry_type != "NONE") else 0.50
         tight_midday = prim["midday_range"] > 0 and prim["midday_range"] <= coil_ratio * prim["morning_range"]
         r30 = prim.get("r1_first30_pct", 0.0)

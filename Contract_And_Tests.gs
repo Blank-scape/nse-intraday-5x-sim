@@ -6,14 +6,14 @@
  * ============================================================================
  */
 
-const CONTRACT_SCHEMA_VERSION = "24.0.0";
+const CONTRACT_SCHEMA_VERSION = "24.1.0";
 
 const STRATEGY_CONTRACT = getStrategyContract_();
 
 function getStrategyContract_() {
   return Object.freeze({
-    schema_version: "24.0.0",
-  engine_version: "v24.0-APEX-PRIME",
+    schema_version: "24.1.0",
+  engine_version: "v24.1-APEX-PRIME",
   timezone: "Asia/Kolkata",
   rounding: {
     price_decimals: 2,
@@ -28,8 +28,9 @@ function getStrategyContract_() {
       "2026-04-03", "2026-04-14", "2026-05-01", "2026-05-28",
       "2026-06-26", "2026-09-14", "2026-10-02", "2026-10-20",
       "2026-11-10", "2026-11-24", "2026-12-25",
-      "2027-01-26", "2027-03-06", "2027-03-23", "2027-03-26",
-      "2027-04-14", "2027-04-15", "2027-05-01", "2027-08-15",
+      "2027-01-26", "2027-03-06", "2027-03-10", "2027-03-22",
+      "2027-03-26", "2027-04-14", "2027-04-15", "2027-04-19",
+      "2027-05-01", "2027-05-17", "2027-06-16", "2027-08-15",
       "2027-10-02", "2027-10-10", "2027-10-29", "2027-11-14",
       "2027-12-25"
     ],
@@ -58,9 +59,9 @@ function getStrategyContract_() {
     post_cas: {
       entry_start_hhmm: 925,
       new_entry_cutoff_hhmm: 1445,
-      eod_flatten_hhmm: 1520,
-      eod_hard_kill_hhmm: 1522,
-      flat_sleep_hhmm: 1525,
+      eod_flatten_hhmm: 1515,
+      eod_hard_kill_hhmm: 1517,
+      flat_sleep_hhmm: 1520,
       eod_audit_hhmm: 1546
     },
     premarket_p0b_hhmm: 845,
@@ -110,6 +111,11 @@ function getStrategyContract_() {
     vix_spike_hard_pct: 12.0,
     p_score_trend_min: 68,
     p_score_selective_min: 42,
+    cash_shield_exit_p_score: 52,
+    cash_shield_exit_consec_bars: 2,
+    flash_spike_atr_mult: 3.0,
+    flash_spike_wick_pct: 0.60,
+    flash_spike_freeze_mins: 30,
     profit_floor_enabled: false,
     profit_floor_trigger_r: 3.0,
     profit_floor_lock_frac: 0.50,
@@ -157,7 +163,7 @@ function getStrategyContract_() {
     min_mcap_long_cr: 5000,
     min_mcap_short_cr: 10000,
     min_adv_cr: 50,
-    q_score_cutoff_tech: 72.0,
+    q_score_cutoff_tech: 70.0,
     q_score_cutoff_catalyst: 70.0,
     counter_trend_long_override_enabled: false,
     nifty_min_chg_long_pct: 0.15,
@@ -186,6 +192,7 @@ function getStrategyContract_() {
       max_clv: -0.25
     },
     e2_vwap_reload: {
+      enabled: false,
       start_min_ist: 615,
       end_min_ist: 815,
       min_adx: 21.0,
@@ -198,6 +205,7 @@ function getStrategyContract_() {
       min_clv_dir: 0.35
     },
     e3_pm_momentum: {
+      enabled: false,
       min_rvol: 1.55,
       min_adx: 20.0,
       min_clv_dir: 0.35,

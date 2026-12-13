@@ -19,6 +19,7 @@ from intraday_core import (
     evaluate_predictability_shield_v21,
     evaluate_v21_engines,
     anti_ruin_throttle,
+    nudge_odd_stop,
     size_vol_parity_v21,
     simulate_trade_honest,
     edge_rolling,
@@ -219,8 +220,8 @@ def test_step0_three_regime_2026_session_calendar():
     assert r1["regime"] == 1 and r1["continuous_end"] == 1530 and r1["eod_flatten"] == 1520 and r1["eod_flatten_min"] == 920
     assert r2_start["regime"] == 2 and r2_start["continuous_end"] == 1515 and r2_start["mis_sqoff"] == 1512
     assert r2_end["regime"] == 2 and r2_end["eod_flatten"] == 1507 and r2_end["eod_audit"] == 1535
-    assert r3["regime"] == 3 and r3["continuous_end"] == 1530 and r3["mis_sqoff"] == 1525
-    assert r3["eod_flatten"] == 1520 and r3["eod_audit"] == 1546 and r3["fno_end"] == 1545
+    assert r3["regime"] == 3 and r3["continuous_end"] == 1530 and r3["mis_sqoff"] == 1520
+    assert r3["eod_flatten"] == 1515 and r3["eod_hard_kill"] == 1517 and r3["eod_audit"] == 1546 and r3["fno_end"] == 1545
 
 
 def test_step0_edge_yang_zhang_and_sell_asymmetry():
@@ -478,13 +479,13 @@ def test_step5_noise_filing_filter_and_dec7_regime3_switch():
     bars = [
         _bar(900, 1000.0, 1002.0, 999.0, 1001.0),
         _bar(907, 1001.0, 1003.0, 1000.0, 1002.0),  # 15:07 -> Regime 2 flattens here
-        _bar(915, 1002.0, 1005.0, 1001.0, 1004.0),
-        _bar(920, 1004.0, 1006.0, 1003.0, 1005.0),  # 15:20 -> Regime 3 flattens here
+        _bar(915, 1002.0, 1005.0, 1001.0, 1004.0),  # 15:15 -> Regime 3 flattens safely before 15:20 auto-sqoff
+        _bar(920, 1004.0, 1006.0, 1003.0, 1005.0),
     ]
     r_dec4 = simulate_next_open_trade(sig, bars, "2026-12-04")
     r_dec7 = simulate_next_open_trade(sig, bars, "2026-12-07")
     assert r_dec4["exit_reason"] == "EOD_FLATTEN_1507" and r_dec4["exit_minutes_ist"] == 907
-    assert r_dec7["exit_reason"] == "EOD_FLATTEN_1520" and r_dec7["exit_minutes_ist"] == 920
+    assert r_dec7["exit_reason"] == "EOD_FLATTEN_1515" and r_dec7["exit_minutes_ist"] == 915
 
 
 def test_combineoi_mwpl_leading_space_futeq_parser():
@@ -573,7 +574,7 @@ def test_pr4_5m_parquet_archiver_and_drift(tmp_path):
     from archive_5m_and_drift import append_5m_bars_to_archive, compute_sim_vs_live_drift
 
     drift = compute_sim_vs_live_drift(offline=True)
-    assert drift["contract_schema_version"] == "24.0.0"
+    assert drift["contract_schema_version"] == "24.1.0"
     assert drift["nse_txn_pct"] == 0.0000307
 
     if importlib.util.find_spec("pyarrow") is not None:
@@ -584,6 +585,50 @@ def test_pr4_5m_parquet_archiver_and_drift(tmp_path):
         r2 = append_5m_bars_to_archive({"TCS.NS": df}, archive_path=arch_p)
         assert r1["ok"] is True and r1["rows_total"] == 3
         assert r2["rows_total"] == 3, "Duplicate timestamps must deduplicate cleanly"
+
+
+def test_v24_1_timings_multiholiday_nudge_and_shield():
+    # 1. Multi-day holiday shift (e.g., Wed+Thu holidays when Tue wasn't Nifty or synthetic Wed/Thu holiday)
+    syn_hols = {"2027-04-14", "2027-04-15", "2027-04-13"}
+    assert is_nse_expiry_day("2027-04-12", syn_hols) == "NIFTY_WEEKLY"
+    syn_sensex_2day = {"2027-05-06", "2027-05-07"}  # Thu + Fri synthetic holidays -> Wed not Nifty -> Sensex shifts to Wed
+    assert is_nse_expiry_day("2027-05-05", {"2027-05-06"}) == "SENSEX_WEEKLY"
+    assert is_nse_expiry_day("2027-03-22") == "NONE"  # Updated 2027 Holi holiday
+    assert is_nse_expiry_day("2027-04-19") == "NONE"  # Added 2027 Mahavir Jayanti
+
+    # 2. Odd-decimal stop nudge avoids .00 / .50 by > 0.15
+    assert nudge_odd_stop(1000.00, "LONG") == 999.80
+    assert nudge_odd_stop(1000.50, "LONG") == 1000.30
+    assert nudge_odd_stop(1000.00, "SHORT") == 1000.20
+    assert nudge_odd_stop(1000.50, "SHORT") == 1000.70
+    assert nudge_odd_stop(999.75, "LONG") == 999.75
+
+    # 3. 30m flash-spike freeze & 42 -> 52 2-bar CASH_SHIELD exit hysteresis
+    normal_bars = [_bar(555 + i * 5, 26000 + i * 10, 26015 + i * 10, 25995 + i * 10, 26010 + i * 10, d="2026-12-08") for i in range(10)]
+    spike_bars = list(normal_bars) + [_bar(605, 26100, 26320, 26095, 26105, d="2026-12-08")]  # range 225 vs ~20 avg, upper wick 95%
+    sec_strong = {"b_sec": 0.78, "spread_sec": 2.4}
+    g_freeze = evaluate_predictability_shield_v21(
+        610, "2026-12-08", spike_bars, spike_bars, {"price": 15.0, "chgPct": 0.0}, sec_strong, {}, None
+    )
+    assert g_freeze["regime"] == "CASH_SHIELD"
+
+    # Exiting CASH_SHIELD requires P_Score >= 52 for 2 consecutive bars (not just >= 42)
+    flat_bars = [_bar(555 + i * 5, 26000 + i * 3, 26012 + i * 3, 25995 + i * 3, 26003 + i * 3, d="2026-12-08") for i in range(10)]
+    sec_mid = {"b_sec": 0.40, "spread_sec": 1.0}
+    g_low = evaluate_predictability_shield_v21(
+        610, "2026-12-08", flat_bars, flat_bars, {"price": 21.0, "chgPct": 0.0}, sec_mid, {}, {"regime": "CASH_SHIELD", "consec_up": 0}
+    )
+    assert 42 <= g_low["p_score"] < 52, f"Expected p_score in [42, 51], got {g_low['p_score']}"
+    assert g_low["regime"] == "CASH_SHIELD"
+
+    g_exit1 = evaluate_predictability_shield_v21(
+        615, "2026-12-08", normal_bars, normal_bars, {"price": 15.0, "chgPct": 0.0}, sec_strong, {}, {"regime": "CASH_SHIELD", "consec_up": 0}
+    )
+    assert g_exit1["p_score"] >= 52 and g_exit1["regime"] == "CASH_SHIELD" and g_exit1["consec_up"] == 1
+    g_exit2 = evaluate_predictability_shield_v21(
+        620, "2026-12-08", normal_bars, normal_bars, {"price": 15.0, "chgPct": 0.0}, sec_strong, {}, g_exit1
+    )
+    assert g_exit2["regime"] in ("SELECTIVE_ROTATION", "TREND_FULL")
 
 
 
