@@ -6,6 +6,243 @@
  * ============================================================================
  */
 
+const CONTRACT_SCHEMA_VERSION = "24.0.0";
+
+const STRATEGY_CONTRACT = Object.freeze({
+  schema_version: "24.0.0",
+  engine_version: "v24.0-APEX-PRIME",
+  timezone: "Asia/Kolkata",
+  rounding: {
+    price_decimals: 2,
+    inr_decimals: 2,
+    mode: "HALF_UP",
+    stop_avoid_round_buffer_inr: 0.15,
+    tick_size_default: 0.05
+  },
+  calendar: {
+    nse_holidays: [
+      "2026-01-26", "2026-03-03", "2026-03-26", "2026-03-31",
+      "2026-04-03", "2026-04-14", "2026-05-01", "2026-05-28",
+      "2026-06-26", "2026-09-14", "2026-10-02", "2026-10-20",
+      "2026-11-10", "2026-11-24", "2026-12-25",
+      "2027-01-26", "2027-03-06", "2027-03-23", "2027-03-26",
+      "2027-04-14", "2027-04-15", "2027-05-01", "2027-08-15",
+      "2027-10-02", "2027-10-10", "2027-10-29", "2027-11-14",
+      "2027-12-25"
+    ],
+    macro_event_days: {
+      "2026-12-04": "RBI_MPC",
+      "2026-12-10": "MACRO_EVENT",
+      "2027-02-01": "UNION_BUDGET",
+      "2027-02-05": "RBI_MPC"
+    },
+    expiry_rules: {
+      nifty_weekly_weekday_utc: 2,
+      sensex_weekly_weekday_utc: 4,
+      shift_to_prev_day_on_holiday: true
+    }
+  },
+  session_timings: {
+    pre_cas_before_date: "2026-12-07",
+    pre_cas: {
+      entry_start_hhmm: 925,
+      new_entry_cutoff_hhmm: 1435,
+      eod_flatten_hhmm: 1507,
+      eod_hard_kill_hhmm: 1509,
+      flat_sleep_hhmm: 1511,
+      eod_audit_hhmm: 1535
+    },
+    post_cas: {
+      entry_start_hhmm: 925,
+      new_entry_cutoff_hhmm: 1445,
+      eod_flatten_hhmm: 1520,
+      eod_hard_kill_hhmm: 1522,
+      flat_sleep_hhmm: 1525,
+      eod_audit_hhmm: 1546
+    },
+    premarket_p0b_hhmm: 845,
+    eod_front_run_trim_enabled: false,
+    eod_1m_trail_enabled: false,
+    eod_tighten_enabled: false
+  },
+  friction_zerodha_2026_mis: {
+    brokerage_pct: 0.0003,
+    brokerage_cap_per_order_inr: 20.0,
+    stt_sell_pct: 0.00025,
+    nse_txn_pct: 0.0000307,
+    sebi_pct: 0.000001,
+    stamp_duty_buy_pct: 0.00003,
+    gst_pct: 0.18
+  },
+  slippage_model: {
+    mode: "ADV_TIERED_BPS",
+    entry_slip_baked_into_price: false,
+    sell_asymmetry_mult: 1.15,
+    open_burst_hhmm_end: 940,
+    open_burst_mult: 1.35,
+    adv_tiers_cr: [
+      { min_adv_cr: 500, one_way_bps: 2.0 },
+      { min_adv_cr: 150, one_way_bps: 3.5 },
+      { min_adv_cr: 50, one_way_bps: 5.5 },
+      { min_adv_cr: 0, one_way_bps: 8.0 }
+    ]
+  },
+  regime_and_risk: {
+    starting_capital_inr: 100000.0,
+    leverage_max: 5,
+    unified_pool_mode: true,
+    max_trades_per_day: 3,
+    max_trades_per_month: 45,
+    max_entries_per_symbol_per_day: 1,
+    max_open_slots_per_sector: 1,
+    second_bullet_enabled: false,
+    daily_max_loss_pct: 0.025,
+    daily_max_loss_floor_inr: 1500.0,
+    consecutive_loss_min_r: -0.35,
+    consecutive_loss_cooldown_count: 2,
+    consecutive_loss_hard_stop_count: 3,
+    cooldown_minutes_before_1230: 45,
+    cooldown_stops_afternoon_after_min: 750,
+    vix_hard_max: 24.5,
+    vix_spike_hard_pct: 12.0,
+    p_score_trend_min: 68,
+    p_score_selective_min: 42,
+    profit_floor_enabled: false,
+    profit_floor_trigger_r: 3.0,
+    profit_floor_lock_frac: 0.50,
+    hwm_throttle: {
+      normal_dd_gt: -0.025,
+      drawdown_3x_dd_gt: -0.060,
+      normal: { max_leverage: 5, risk_mult: 1.0, max_slots: 3 },
+      drawdown_3x: { max_leverage: 3, risk_mult: 0.60, max_slots: 1 },
+      survival: { max_leverage: 1, risk_mult: 0.0, max_slots: 0, paper_only: true }
+    },
+    regime_multipliers: {
+      TREND_FULL: { core_slots: 2, be_bonus_slot: 1, risk_mult: 1.00, direction_max_trend: 2, direction_max_counter: 1 },
+      SELECTIVE_ROTATION: { core_slots: 2, be_bonus_slot: 0, risk_mult: 0.80, direction_max_trend: 2, direction_max_counter: 1 },
+      UNPREDICTABLE_CASH_SHIELD: { core_slots: 0, be_bonus_slot: 0, risk_mult: 0.00, direction_max_trend: 0, direction_max_counter: 0 }
+    }
+  },
+  sizing: {
+    base_risk_pct_equity: 0.0095,
+    risk_inr_floor: 650.0,
+    risk_inr_cap: 1100.0,
+    notional_min_inr: 0,
+    notional_max_inr: 125000.0,
+    max_single_notional_bp_frac: 0.33,
+    min_even_qty: 4,
+    price_min_inr: 150.0,
+    price_max_inr: 15000.0,
+    sl_min_pct: 0.0085,
+    sl_max_pct_tech: 0.0185,
+    sl_max_pct_catalyst: 0.0220,
+    sl_daily_atr_mult: 0.45,
+    min_1r_to_friction_multiple: 5.0,
+    min_t1_to_friction_multiple: 8.0,
+    max_friction_to_1r_pct: 0.20,
+    t1_target_r: 1.85,
+    t1_min_r_after_atr_cap: 1.35,
+    t1_room_atr_mult: 1.25,
+    t2_target_r: 3.00
+  },
+  signals_and_playbooks: {
+    synchronous_intraday_ai_enabled: false,
+    premarket_p0b_ai_enabled: true,
+    midday_p0b_ai_enabled: false,
+    daily_atr_min_pct: 1.4,
+    daily_atr_max_pct: 7.5,
+    min_mcap_long_cr: 5000,
+    min_mcap_short_cr: 10000,
+    min_adv_cr: 50,
+    q_score_cutoff_tech: 72.0,
+    q_score_cutoff_catalyst: 70.0,
+    counter_trend_long_override_enabled: false,
+    nifty_min_chg_long_pct: 0.15,
+    nifty_max_chg_short_pct: -0.15,
+    require_sector_vwap_alignment: true,
+    tod_rvol_window_mins: 10,
+    expiry_midday_rvol_min: 2.2,
+    e1_orb_drive: {
+      start_min_ist: 580,
+      end_min_ist: 630,
+      min_rvol: 1.65,
+      min_clv_dir: 0.35,
+      max_adverse_wick_pct: 0.30,
+      max_ext_vwap_atr: 1.25,
+      max_open_move_atr_frac: 0.55,
+      max_gap_atr_mult: 0.85,
+      stop_anchor_mode: "STRUCTURAL_CLAMPED"
+    },
+    e1_overgap_exhaustion: {
+      start_min_ist: 565,
+      end_min_ist: 630,
+      min_gap_z: 1.65,
+      min_rvol: 1.80,
+      max_nifty_chg_pct: 0.85,
+      min_upper_wick_pct: 0.28,
+      max_clv: -0.25
+    },
+    e2_vwap_reload: {
+      start_min_ist: 615,
+      end_min_ist: 815,
+      min_adx: 21.0,
+      midday_lull_min_adx: 23.0,
+      min_rvol: 1.45,
+      midday_lull_min_rvol: 1.65,
+      min_day_chg_dir_pct: 1.10,
+      vwap_ext_min_atr: -0.45,
+      vwap_ext_max_atr: 0.45,
+      min_clv_dir: 0.35
+    },
+    e3_pm_momentum: {
+      min_rvol: 1.55,
+      min_adx: 20.0,
+      min_clv_dir: 0.35,
+      max_ext_vwap_atr: 1.35,
+      strong_morning_r1_pct: 0.60
+    }
+  },
+  exits: {
+    intrabar_1m_sl_before_mfe: true,
+    update_mfe_mae_from_1m_bars: true,
+    step1_lock_trigger_r: 1.00,
+    step1_lock_sl_r: -0.25,
+    true_net_be_trigger_r: 1.20,
+    require_5m_close_for_trail: true,
+    t1_mode: "LOCK_AND_TRAIL",
+    t1_lock_sl_r: 1.20,
+    t1_chandelier_atr_mult: 2.0,
+    fast_failure_tech: {
+      min_hold_mins: 20,
+      max_peak_r: 0.20,
+      consec_5m_wrong_vwap_closes: 2,
+      or_cur_r_lte: -0.35
+    },
+    stagnation_tech: {
+      min_hold_mins: 65,
+      max_peak_r: 0.45,
+      max_cur_r: 0.05
+    },
+    fast_failure_catalyst: {
+      min_hold_mins: 35,
+      max_peak_r: 0.20,
+      cur_r_lte: -0.45
+    },
+    nse_band_wall_profit_r_min: 0.50
+  },
+  runtime_safety: {
+    in_flight_lock_ttl_sec: 55,
+    tick_wall_clock_budget_ms: 42000,
+    lock_service_timeout_ms: 4000,
+    quote_max_staleness_sec: 90,
+    quote_jump_anomaly_pct: 0.035,
+    auto_holiday_cache_ttl_sec: 21600,
+    tv_prefilter_max_symbols: 25,
+    tv_prefilter_min_abs_chg_pct: 0.55,
+    tv_prefilter_min_rvol: 1.15
+  }
+});
+
 const TAB_SCHEMAS = Object.freeze({
   Active_Trade_Tickets: {
     headerRow: 4,
@@ -26,6 +263,10 @@ const TAB_SCHEMAS = Object.freeze({
       "Brokerage", "STT", "Txn_Charges", "SEBI_Charges", "Stamp_Duty",
       "GST", "Slippage_Cost", "Total_Friction", "Net_PnL", "Net_ROI",
       "Exit_Reason", "Market_Regime", "MFE_R", "MAE_R", "Hold_Mins"
+    ],
+    optional: [
+      "Parent_Trade_ID", "Entry_Regime", "Exit_Regime",
+      "Signal_Bar_Ts", "Fill_Latency_Sec", "Intended_1R_Rs"
     ]
   },
   Opportunity_Rotation_Matrix: {
@@ -91,6 +332,11 @@ function bindSchema_(sheetName, headerValues) {
     throw new Error("SCHEMA_DRIFT in " + sheetName + ": missing [" + missing.join(", ") + "]");
   }
   return Object.freeze(colMap);
+}
+
+function getLedgerExpectedHeaders_() {
+  const spec = TAB_SCHEMAS.Audited_Ledger_and_Friction;
+  return spec.required.concat(spec.optional || []);
 }
 
 function assertFinite_(val, label) {
@@ -275,13 +521,26 @@ function runPreflightSuite_() {
   assert(numSanitize_("-1.45%", 0) === -1.45, "Must parse percent string cleanly");
   assert(numSanitize_("AUTO_LIVE", 100000) === 100000, "Non-numeric string must return safe fallback");
 
+  if (typeof require !== "undefined" && typeof __dirname !== "undefined") {
+    const fs = require("fs");
+    const path = require("path");
+    const cfgPath = path.join(__dirname, "config", "strategy_contract.json");
+    if (fs.existsSync(cfgPath)) {
+      const diskContract = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+      assert(JSON.stringify(diskContract) === JSON.stringify(STRATEGY_CONTRACT), "Contract_And_Tests STRATEGY_CONTRACT drifted from config/strategy_contract.json");
+    }
+  }
+
   if (typeof Logger !== "undefined") Logger.log("ALL V23.0 LEAN CONTRACT PREFLIGHT INVARIANT TESTS PASSED.");
   return true;
 }
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
+    CONTRACT_SCHEMA_VERSION: CONTRACT_SCHEMA_VERSION,
+    STRATEGY_CONTRACT: STRATEGY_CONTRACT,
     TAB_SCHEMAS: TAB_SCHEMAS,
+    getLedgerExpectedHeaders_: getLedgerExpectedHeaders_,
     bindSchema_: bindSchema_,
     assertFinite_: assertFinite_,
     numSanitize_: numSanitize_,

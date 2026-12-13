@@ -85,7 +85,16 @@ class MockSheet {
       },
       setValue(v) { self._ensure(r1, c1); self.grid[r1][c1] = v; },
       setFormula(f) { self._ensure(r1, c1); self.grid[r1][c1] = f; },
+      setFormulas(fs) {
+        for (let r = 0; r < fs.length; r++) {
+          for (let k = 0; k < fs[r].length; k++) {
+            self._ensure(r1 + r, c1 + k);
+            self.grid[r1 + r][c1 + k] = fs[r][k];
+          }
+        }
+      },
       getFormula() { const v = this.getValue(); return String(v).startsWith("=") ? String(v) : ""; },
+      getFormulas() { return this.getValues().map(row => row.map(v => String(v).startsWith("=") ? String(v) : "")); },
       clearContent() {
         for (let r = 0; r < nr; r++) for (let k = 0; k < nc; k++) { self._ensure(r1 + r, c1 + k); self.grid[r1 + r][c1 + k] = ""; }
       },
@@ -410,7 +419,22 @@ function runAll() {
     );
     assert.strictEqual(filled, true, "Post-AI live drift +0.20% must fill cleanly");
     assert.strictEqual(tSh.getRange(5, tCol.Stop_Loss + 1).getValue(), 990, "Original SL anchor must be preserved");
-    assert(tSh.getRange(5, tCol.Entry_Price + 1).getValue() > 1002.0, "Entry fill must bake dynamic slippage onto fresh postAiLivePx");
+    assert.strictEqual(tSh.getRange(5, tCol.Entry_Price + 1).getValue(), 1002.0, "Entry fill must stay unslipped at fresh postAiLivePx (slippage charged on exit only)");
+    const tId = tSh.getRange(5, tCol.Trade_ID + 1).getValue();
+    assert.strictEqual(wmMap[tId].entrySlipBaked, false, "entrySlipBaked flag must be false in PR 1");
+    assert.strictEqual(wmMap[tId].entryRegime, "TREND_FULL");
+    engine.ensureLedgerV24Headers_(pEnv.ss);
+    const lSh = pEnv.ss.getSheetByName("Audited_Ledger_and_Friction");
+    const lCol = contract.bindSchema_("Audited_Ledger_and_Friction", lSh.getRange(4, 1, 1, 35).getValues()[0]);
+    const rowObj = {
+      tradeId: tId, dateIssued: clk.isoStamp, symbol: "LT", direction: "LONG", playbook: "E1_ORB_DRIVE",
+      entryPrice: 1002.0, entryTrigger: 1002.0, stopLoss: 990, qty: 20, cashMargin: 4008, leverage: 5,
+      stageHigh: 1015, stageLow: 999
+    };
+    engine.appendLedgerRowIdempotent_(lSh, lCol, tId + "_FINAL", rowObj, 20, 1014.0, "TARGET_EXIT", clk, "TREND_FULL", wmMap[tId]);
+    assert.strictEqual(lSh.getRange(5, lCol.Parent_Trade_ID + 1).getValue(), tId);
+    assert.strictEqual(lSh.getRange(5, lCol.Entry_Regime + 1).getValue(), "TREND_FULL");
+    assert.strictEqual(lSh.getRange(5, lCol.Exit_Regime + 1).getValue(), "TREND_FULL");
   } finally {
     pEnv.restore();
   }
@@ -579,7 +603,91 @@ function runAll() {
   assert.strictEqual(weakSatSig, null, "Low-RVOL / weak counter-trend SATELLITE must remain blocked");
   console.log("[PASS] Test 15: SATELLITE TV override, dynamic RS scoring & counter-index breakout gate verified.");
 
-  console.log("\nALL 15 v23.0 LEAN-APEX SUITES PASSED (0 FAILURES).");
+  // TEST 16: PR 1 Exit Discipline (T1_LOCK_AND_TRAIL no split, no 14:55 EOD trim, 1m MFE + SL-before-T1)
+  const tech5m = build5mBars("2026-12-01", 1012, (i, m, op) => ({ o: op + i, h: op + i + 2, l: op + i - 1, c: op + i + 1, v: 50000 }), 8, "2026-11-30", 1000);
+  const techWm = { initSl: 990, peakFav: 1005, peakAdv: 999, filledSec: 1764561000, slUpdatedSec: 1764561000, t1Booked: false, playbookClass: "PB_B_TECH" };
+  const techTicket = { symbol: "TCS", dateIssued: "2026-12-01 09:35:00", direction: "LONG", playbook: "E1_ORB_DRIVE", status: "ACTIVE_LIVE", exitState: "BREATHE", entryPrice: 1000, entryTrigger: 1000, stopLoss: 990, target1: 1018.5, qty: 20 };
+  const pbBT1 = engine.evaluateApexExitStep_(techTicket, 1018.8, tech5m, null, 2.0, 1010, 1.88, { dateStr: "2026-12-01", hhmm: 1045, epochSec: 1764564000 }, techWm, null);
+  assert.strictEqual(pbBT1.nextState, "T1_LOCK_AND_TRAIL", "Playbook B at +1.85R must enter T1_LOCK_AND_TRAIL (no BOOK_HALF split)");
+  assert.strictEqual(pbBT1.action, "UPDATE_TRAIL");
+  assert(pbBT1.nextSl >= 1012.0, "T1_LOCK_AND_TRAIL must lock SL >= +1.20R (1012), got " + pbBT1.nextSl);
+
+  const eodTrimCheck = engine.evaluateApexExitStep_(
+    { symbol: "TCS", dateIssued: "2026-12-01 09:35:00", direction: "LONG", playbook: "E1_ORB_DRIVE", status: "ACTIVE_LIVE", exitState: "BREATHE", entryPrice: 1000, entryTrigger: 1000, stopLoss: 990, target1: 1018.5, qty: 20 },
+    1008, [], null, 2.0, 1005, 0.8,
+    { dateStr: "2026-12-01", hhmm: 1456, totalMinutes: 896, epochSec: 1764581760 },
+    { initSl: 990, peakFav: 1008, peakAdv: 999, filledSec: 1764561000, slUpdatedSec: 1764561000, t1Booked: false, playbookClass: "PB_B_TECH" }, null
+  );
+  assert.strictEqual(eodTrimCheck.action, "HOLD", "14:55 EOD_FRONT_RUN_TRIM must be disabled");
+
+  // 1m SL-before-T1 ordering when low1m breaks SL in the same bar high1m breaks T1
+  const sameBarSlT1 = engine.evaluateApexExitStep_(
+    { symbol: "TCS", dateIssued: "2026-12-01 09:35:00", direction: "LONG", playbook: "E1_ORB_DRIVE", status: "ACTIVE_LIVE", exitState: "BREATHE", entryPrice: 1000, entryTrigger: 1000, stopLoss: 990, target1: 1018.5, qty: 20 },
+    1018.6, tech5m, null, 2.0, 1010, 1.86,
+    { dateStr: "2026-12-01", hhmm: 1045, epochSec: 1764564000 },
+    { initSl: 990, peakFav: 1002, peakAdv: 999, filledSec: 1764561000, slUpdatedSec: 1764561000, t1Booked: false, playbookClass: "PB_B_TECH" },
+    [{ ts: 1764564000, o: 1005, h: 1019.0, l: 989.5, c: 1018.6 }]
+  );
+  assert.strictEqual(sameBarSlT1.action, "CLOSE_FULL", "Conservative SL-before-T1 priority must close trade when 1m bar hits both");
+  assert.strictEqual(sameBarSlT1.reason, "SL_HIT_1M_WICK");
+  console.log("[PASS] Test 16: T1_LOCK_AND_TRAIL zero-split, disabled 14:55 trim & SL-before-T1 1m priority verified.");
+
+  // TEST 17: Prior-Day Zombie Quarantine, _STATE_STORE Thesis Persistence & -0.35R Cooldown Filter
+  const zWm = { initSl: 990, filledSec: 1764474600, playbookClass: "PB_B_TECH" };
+  const zRes = engine.evaluateApexExitStep_(
+    { symbol: "TCS", dateIssued: "2026-11-30 10:15:00", direction: "LONG", playbook: "E1_ORB_DRIVE", status: "ACTIVE_LIVE", exitState: "BREATHE", entryPrice: 1000, entryTrigger: 1000, stopLoss: 990, target1: 1018.5, qty: 20 },
+    1005, [], null, 2.0, 1004, 0.5, { dateStr: "2026-12-01", hhmm: 916, totalMinutes: 556, epochSec: 1764560760 }, zWm, null
+  );
+  assert.strictEqual(zRes.action, "QUARANTINE_ZOMBIE", "Prior-day open ticket must quarantine as zombie");
+
+  const stEnv = installMockEnv();
+  try {
+    engine.saveThesisState_(stEnv.ss, stEnv.props, { date: "2026-12-01", p0bRan: true, cards: [{ sym: "LT", tier: "TIER_1_EVENT", quote_span: "L&T wins order" }] });
+    const propJson = String(stEnv.props.getProperty("V21_THESIS_STATE") || "");
+    assert(propJson.length < 300 && !propJson.includes("quote_span") && !propJson.includes("L&T"), "ScriptProperties must hold tiny pointer only (<300B), got " + propJson);
+    const loadedTh = engine.loadThesisState_(stEnv.ss, stEnv.props, null);
+    assert.strictEqual(loadedTh.cards.length, 1);
+
+    engine.ensureLedgerV24Headers_(stEnv.ss);
+    const lSh = stEnv.ss.getSheetByName("Audited_Ledger_and_Friction");
+    const lCol = contract.bindSchema_("Audited_Ledger_and_Friction", lSh.getRange(4, 1, 1, 35).getValues()[0]);
+    const mkRow = (tid, netVal, ts) => {
+      const r = new Array(35).fill("");
+      r[lCol.Trade_ID] = tid; r[lCol.Session_Date] = "2026-12-01"; r[lCol.Symbol] = "TCS";
+      r[lCol.Net_PnL] = netVal; r[lCol.Gross_PnL] = netVal + 50; r[lCol.Total_Friction] = 50;
+      r[lCol.Exit_Qty] = 50; r[lCol.Entry_Price] = 1000;
+      r[lCol.Parent_Trade_ID] = tid; r[lCol.Intended_1R_Rs] = 500; r[lCol.Exit_Timestamp] = ts;
+      return r;
+    };
+    const st1 = engine.summarizeDayLedgerStats_([mkRow("T1", -100, "2026-12-01 10:15:00")], lCol, "2026-12-01", [], null); // -0.20R scratch
+    assert.strictEqual(st1.consecutiveLosses, 0, "-0.20R scratch loss must NOT increment consecutiveLosses");
+    assert.strictEqual(st1.lossesCount, 0, "-0.20R scratch loss must NOT count in lossesCount cooldown");
+    const st2 = engine.summarizeDayLedgerStats_([mkRow("T1", -100, "2026-12-01 10:15:00"), mkRow("T2", -250, "2026-12-01 11:20:00")], lCol, "2026-12-01", [], null); // -0.50R real loss
+    assert.strictEqual(st2.consecutiveLosses, 1, "-0.50R loss must increment consecutiveLosses");
+    assert.strictEqual(st2.lossesCount, 1);
+  } finally {
+    stEnv.restore();
+  }
+  console.log("[PASS] Test 17: Zombie quarantine, _STATE_STORE thesis store & -0.35R scratch-loss bypass verified.");
+
+  // TEST 18: 35-Col Ledger Migration, Parent_Trade_ID Dashboard G5:H5 Formulas & Safe Mock Fetch Error Detail
+  const mEnv = installMockEnv();
+  try {
+    engine.ensureLedgerV24Headers_(mEnv.ss);
+    const lHdr = mEnv.ss.getSheetByName("Audited_Ledger_and_Friction").getRange(4, 1, 1, 35).getValues()[0];
+    assert.strictEqual(lHdr[29], "Parent_Trade_ID");
+    assert.strictEqual(lHdr[34], "Intended_1R_Rs");
+    engine.rewireDashboardSection2B_(mEnv.ss);
+    const g5 = String(mEnv.ss.getSheetByName("Portfolio_Dashboard").getRange("G5").getValue());
+    const h5 = String(mEnv.ss.getSheetByName("Portfolio_Dashboard").getRange("H5").getValue());
+    assert(g5.includes("AD5:AD2000"), "G5 must count unique Parent_Trade_IDs in AD5:AD2000, got " + g5);
+    assert(h5.includes("group by AD") && h5.includes("AD2000"), "H5 win-rate must aggregate by Parent_Trade_ID (group by AD), got " + h5);
+  } finally {
+    mEnv.restore();
+  }
+  console.log("[PASS] Test 18: 35-col ledger auto-migration & Parent_Trade_ID G5:H5 dashboard formulas verified.");
+
+  console.log("\nALL 18 v24.0 APEX-PRIME SUITES PASSED (0 FAILURES).");
 }
 
 runAll();
