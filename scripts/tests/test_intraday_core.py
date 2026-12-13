@@ -526,6 +526,24 @@ def test_wash_bulk_filter_and_preopen_satellite_promotion():
     assert sats == ["PAYTM"], f"Liquid pre-open shock mover must be promoted to top satellite, got {sats}"
 
 
+def test_pr2_adv_tiered_slippage_and_satellite_sector_mapping():
+    from intraday_core import estimate_adv_tiered_exec_cost
+    from quant_factory import map_tv_sector_to_nse
+
+    c_buy = estimate_adv_tiered_exec_cost(1000.0, 100, adv_inr=1e9, side="BUY", hhmm=1000)
+    c_sell = estimate_adv_tiered_exec_cost(1000.0, 100, adv_inr=1e9, side="SELL", hhmm=1000)
+    c_burst = estimate_adv_tiered_exec_cost(1000.0, 100, adv_inr=6e9, side="BUY", hhmm=930)
+    assert c_buy["base_bps"] == 5.5
+    assert c_sell["oneway_rate"] == pytest.approx(round((5.5 / 10000.0) * 1.15, 6))
+    assert c_burst["oneway_rate"] == pytest.approx(round((2.0 / 10000.0) * 1.35, 6))
+
+    assert map_tv_sector_to_nse("Technology Services", "Packaged Software") == "IT"
+    assert map_tv_sector_to_nse("Finance", "Major Banks") == "BANK"
+    assert map_tv_sector_to_nse("Electronic Technology", "Aerospace & Defense") == "IT"
+    assert map_tv_sector_to_nse("Transportation", "Airlines") == "AVIATION"
+
+
+
 
 
 

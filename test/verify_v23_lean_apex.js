@@ -243,17 +243,17 @@ function runAll() {
   assert.strictEqual(engine.ensureShadowOptionsSheet_, undefined, "Dead Shadow Options must be removed");
   console.log("[PASS] Test 1: Lean 7-tab contract, preflight & zero bloat exports verified.");
 
-  // TEST 2: Exact 2026 Zerodha MIS Friction & 1.2x Sell-Asymmetric Dynamic Slippage
+  // TEST 2: Exact 2026 Zerodha MIS Friction & Contract ADV_TIERED_BPS Slippage (1.15x sell asym)
   const fric = engine.calculateZerodhaMisFriction_("LONG", 100, 1000, 1020, false, 1);
   assert.strictEqual(fric.brokerage, 40);
   assert.strictEqual(fric.stt, 25.5);
-  const qDyn = { edgeSpread: 0.0006, yzVol: 0.02, advInr: 1e8 };
-  const sBuy = engine.computeDynamicExecCostPct_(qDyn, 100000, "BUY");
-  const sSell = engine.computeDynamicExecCostPct_(qDyn, 100000, "SELL");
-  assert(Math.abs((sSell / sBuy) - 1.2) < 0.02, "Sell slippage must be 1.2x buy slippage");
+  const qDyn = { advInr: 1e9 }; // 100 Cr -> 5.5 bps base
+  const sBuy = engine.computeDynamicExecCostPct_(qDyn, 100000, "BUY", { hhmm: 1000 });
+  const sSell = engine.computeDynamicExecCostPct_(qDyn, 100000, "SELL", { hhmm: 1000 });
+  assert(Math.abs((sSell / sBuy) - 1.15) < 0.01, "Sell slippage must be 1.15x buy slippage, got " + (sSell / sBuy));
   const beLong = engine.computeRoundTripNetBeSl_(1000, 20, "LONG", qDyn, 1);
   assert(beLong > 1000.5 && beLong < 1012, "Round-trip net BE SL out of expected range: " + beLong);
-  console.log("[PASS] Test 2: Zerodha 2026 MIS statutory fees, 1.2x sell impact & Net BE verified.");
+  console.log("[PASS] Test 2: Zerodha 2026 MIS statutory fees, 1.15x sell ADV_TIERED_BPS & Net BE verified.");
 
   // TEST 3: 3-Regime 2026 Pre-CAS Switch, Expiry Calendar & EU DST
   assert.strictEqual(engine.getSessionTimings_("2026-12-04").eodMlimit, 1507);
@@ -312,7 +312,7 @@ function runAll() {
   assert.strictEqual(g2L.dailyLossCapInr, 5000, "Daily max loss cap at 2L equity must scale to 2.5% = Rs 5000");
   console.log("[PASS] Test 5: Dynamic % live-equity risk sizing (1.05%) & 2.5% daily loss cap verified.");
 
-  // TEST 6: Microstructure Guards (RS, Gap-Down Trap, PDH, ATS_Z, Pledge, MWPL, Corr, Midday Lull, Chop Gate)
+  // TEST 6: Microstructure Guards (RS, Gap-Down Trap, PDH, ATS_Z, MWPL, Max 1 Slot/Sector, Midday Lull, Trap)
   const secMock = {
     ranks: { IT: 1, METAL: 9 }, officialRanks: { IT: 1, METAL: 9 },
     byId: { IT: { chgPct: 1.1 }, METAL: { chgPct: -1.8 } },
@@ -327,25 +327,20 @@ function runAll() {
   const baseGate = { regime: "TREND_FULL", grossRisk: 1050, longAllowed: true, shortAllowed: true, niftyChgPct: 0.60, vix: 15 };
   const baseThrot = { maxLeverage: 5, riskMult: 1, equity: 100000 };
 
-  const sigBase = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, qStock: { avgTradeSizeZ: 0.2, noiseAreaPct: 0.9, pledgeLtvFlag: "OK", corrPeers065: "TCS:0.80" } }, null);
-  const sigAts = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, qStock: { avgTradeSizeZ: 2.1, noiseAreaPct: 0.9, pledgeLtvFlag: "OK", corrPeers065: "" } }, null);
+  const sigBase = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, qStock: { avgTradeSizeZ: 0.2, noiseAreaPct: 0.9 } }, null);
+  const sigAts = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, qStock: { avgTradeSizeZ: 2.1, noiseAreaPct: 0.9 } }, null);
   assert(sigBase && sigAts && sigAts.qScore >= sigBase.qScore + 3.5, "ATS_Z >= 1.5 must boost Q-score by +4");
 
-  const sigPledge = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, qStock: { pledgeLtvFlag: "HIGH_STRESS(30%/DD-28%)" } }, null);
-  assert.strictEqual(sigPledge, null, "Pledge stress must veto LONG");
+  const sigTrap = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, trapBlacklist: { INFY: { type: "GUIDANCE_CUT" } } }, null);
+  assert.strictEqual(sigTrap, null, "TRAP_BLACKLIST must veto LONG");
 
-  const sigCorr = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, openLongSyms: ["TCS"], qStock: { corrPeers065: "TCS:0.80" } }, null);
-  assert.strictEqual(sigCorr, null, "0.65 correlation peer must veto same-dir LONG");
-
-  const selGate = Object.assign({}, baseGate, { regime: "SELECTIVE_ROTATION" });
-  const sigSelTrend = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, selGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, openLongSyms: ["LT"] }, null);
-  const sigSelChop = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, Object.assign({}, baseMacro, { mDomestic: 0.20 }), secMock, selGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, openLongSyms: ["LT"] }, null);
-  assert(sigSelTrend !== null && sigSelChop === null, "SELECTIVE_ROTATION must allow Slot 2 when |M_dom|>=0.55 and block in chop |M_dom|<0.55");
+  const sigSecCap = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, openSectors: ["IT"] }, null);
+  assert.strictEqual(sigSecCap, null, "Max 1 open slot per NSE Sector must veto second IT slot");
 
   const shortGapBars = build5mBars("2026-12-01", 950, (i, m, op) => ({ o: op - i, h: op - i + 1, l: op - i - 5, c: op - i - 4, v: 260000 }), 6, "2026-11-30", 1000);
   const sigGapDn = engine.evaluatePlaybooksV23_("TATASTEEL", shortGapBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, { mDomestic: -0.7, mExternal: -0.2, longMult: 0.65, shortMult: 1, euOpenMin: 810, nqPct: -0.5, brentPct: 0 }, secMock, Object.assign({}, baseGate, { niftyChgPct: -0.6 }), baseThrot, 3.5, null, null, "NONE", { sector: "METAL", industry: "FERROUS", mcapCr: 190000, isFno: true, qStock: { preOpenGapPct: -5.0 } }, null);
   assert.strictEqual(sigGapDn, null, "Extreme <= -4.5% gap-down must block technical SHORT trap");
-  console.log("[PASS] Test 6: Microstructure guards (RS, ATS_Z, Pledge, Corr, Chop-Gate, -4.5% Gap-Down) verified.");
+  console.log("[PASS] Test 6: Microstructure guards (RS, ATS_Z, Trap, 1-Slot/Sector, -4.5% Gap-Down) verified.");
 
   // TEST 7: Two-Step Profit Protection (+1.0R -> -0.25R) & Playbook A/B Split Exits
   const tkB = { direction: "LONG", playbook: "E1_ORB_DRIVE", entryTrigger: 1000, entryPrice: 1000, stopLoss: 990, target1: 1018.5, qty: 20, status: "ACTIVE_LIVE", exitState: "BREATHE" };
@@ -687,7 +682,56 @@ function runAll() {
   }
   console.log("[PASS] Test 18: 35-col ledger auto-migration & Parent_Trade_ID G5:H5 dashboard formulas verified.");
 
-  console.log("\nALL 18 v24.0 APEX-PRIME SUITES PASSED (0 FAILURES).");
+  // TEST 19: PR 2 Quant_Daily_Cache Offload (sec_list, stock_daily_meta), ADV_TIERED_BPS Open-Burst & TV Pre-Filter
+  const openBurstBuy = engine.computeDynamicExecCostPct_({ advInr: 6e9 }, 100000, "BUY", { hhmm: 930 }); // 600Cr -> 2bps * 1.35 = 2.7bps
+  const normalBuy = engine.computeDynamicExecCostPct_({ advInr: 6e9 }, 100000, "BUY", { hhmm: 1000 }); // 600Cr -> 2bps
+  assert(Math.abs((openBurstBuy / normalBuy) - 1.35) < 0.01, "<09:40 open burst must be 1.35x");
+
+  const oEnv = installMockEnv();
+  try {
+    engine.writeCacheRowsToSheet_(oEnv.ss, {
+      schema_version: "v22.0", as_of_date: "2026-12-02", bhav_date: "2026-12-01",
+      generated_ist: "2026-12-02 08:20:00", mode: "premarket", fo_ban: [], catalyst_events: [],
+      model_params: {
+        official_index_prev_close: { "^NSEI": 26150.55 },
+        fii_data: { fii_net_cr: 1200, long_pct: 0.55, source: "FIIDII_CASH" },
+        sec_list: { TCS: "NO BAND", DIXON: "20" },
+        stock_daily_meta: { TCS: [4210.5, 1.95, 2.4] }
+      },
+      stocks: [
+        { Symbol: "TCS", Sector: "IT", MWPL_Pct: 10, ADV_INR: 9e9 },
+        { Symbol: "DIXON", Sector: "CONSUMER", MWPL_Pct: 30, ADV_INR: 3e9 }
+      ]
+    });
+    const ld2 = engine.loadQuantCacheFromSheet_(oEnv.ss);
+    assert.strictEqual(ld2.secList.DIXON, "20");
+    assert.strictEqual(ld2.officialStockPrevClose.TCS, 4210.5);
+    assert.strictEqual(ld2.dailyAtrMap.TCS, 1.95);
+    assert.strictEqual(ld2.ret3dMap.TCS, 2.4);
+    const md2 = { "^NSEI": { price: 26200, prevClose: 26000 }, TCS: { price: 4220, prevClose: 4180 } };
+    engine.overlayOfficialIndexCloses_(md2, ld2, "2026-12-02");
+    assert.strictEqual(md2.TCS.prevClose, 4210.5, "Individual stocks must also overlay official T-1 Bhav close");
+  } finally {
+    oEnv.restore();
+  }
+
+  const hugeTv = [];
+  for (let k = 0; k < 40; k++) hugeTv.push({ symbol: "TV" + k, chgPct: 1.5, relVol: 1.6 });
+  const trackedTv = engine.collectTrackedSymbols_(["OPEN1"], true, hugeTv, ["SAT1"]);
+  assert(trackedTv.length === 27, "TV pre-filter must keep active(1) + sat(1) + <=25 movers = 27, got " + trackedTv.length);
+  console.log("[PASS] Test 19: ADV_TIERED_BPS burst, sec_list/stock_daily_meta offload & TV <=25 pre-filter verified.");
+
+  // TEST 20: Zero Hot-Path AI Bloat & Single-Source Counterfactual Using evaluateApexExitStep_
+  assert.strictEqual(engine.buildEntryDossierPrompt_, undefined, "Hot-path P1/P2 prompt builder must be deleted");
+  assert.strictEqual(engine.resolveP1Decision_, undefined, "Hot-path P1/P2 resolver must be deleted");
+  assert.strictEqual(engine.runP0BMiddayWave_, undefined, "Midday P0B wave must be deleted");
+  const cfBarsAll = build5mBars("2026-12-01", 1002, (i, m, op) => ({ o: op + (i * 4), h: op + (i * 4) + 12, l: op + (i * 4) - 1, c: op + (i * 4) + 10, v: 50000 }), 8, "2026-11-30", 1000);
+  const cfBars = cfBarsAll.filter(b => b.dateStr === "2026-12-01");
+  const cfTech = engine.simulateDeterministicCounterfactual_("LONG", 1002, 992, 1020.5, cfBars, { useNextOpen: true, isCatalyst: false, qStock: { advInr: 6e9 } });
+  assert(cfTech.netPnl > 0 && cfTech.exitPx >= 1014, "Counterfactual must hold past 1.85R via T1_LOCK_AND_TRAIL instead of early fixed chop, got " + JSON.stringify(cfTech));
+  console.log("[PASS] Test 20: Zero hot-path AI bloat & evaluateApexExitStep_ counterfactual parity verified.");
+
+  console.log("\nALL 20 v24.0 APEX-PRIME SUITES PASSED (0 FAILURES).");
 }
 
 runAll();

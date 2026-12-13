@@ -375,29 +375,96 @@ def fetch_fo_ban(s: requests.Session) -> List[str]:
 
 
 def fetch_pledge_map(s: requests.Session) -> Dict[str, float]:
-    out: Dict[str, float] = {}
+    """Deprecated no-op in v24.0: promoter pledge monitoring removed from intraday runtime."""
+    return {}
+
+
+TV_SECTOR_TO_NSE: Dict[str, str] = {
+    "technology services": "IT", "electronic technology": "IT",
+    "health technology": "PHARMA", "health services": "PHARMA",
+    "non-energy minerals": "METAL", "process industries": "METAL",
+    "producer manufacturing": "CAP_GOODS", "industrial services": "CAP_GOODS",
+    "transportation": "AUTO", "consumer durables": "CONSUMER",
+    "retail trade": "CONSUMER", "consumer non-durables": "FMCG",
+    "energy minerals": "ENERGY", "utilities": "ENERGY",
+    "finance": "FIN",
+}
+
+
+def map_tv_sector_to_nse(tv_sec: str, tv_ind: str = "") -> str:
+    s = str(tv_sec or "").strip().lower()
+    ind = str(tv_ind or "").strip().lower()
+    if "airline" in ind or "aviation" in ind:
+        return "AVIATION"
+    if "bank" in ind:
+        return "BANK"
+    if "real estate" in ind or "realty" in ind:
+        return "REALTY"
+    if "auto" in ind or "motor" in ind:
+        return "AUTO"
+    if "paint" in ind:
+        return "CONSUMER"
+    if s in TV_SECTOR_TO_NSE:
+        return TV_SECTOR_TO_NSE[s]
+    for key, val in TV_SECTOR_TO_NSE.items():
+        if key in s:
+            return val
+    return "SATELLITE"
+
+
+def fetch_sec_list_bands(s: requests.Session, active_syms: Optional[set[str]] = None) -> Dict[str, str]:
+    """Offload NSE sec_list.csv price-band whitelist into Quant_Daily_Cache (compact active subset)."""
     try:
-        r = s.get("https://www.nseindia.com/api/corporates-pit-gg", timeout=15)
-        if r.status_code != 200:
-            return out
-        data = r.json()
-        rows = data if isinstance(data, list) else data.get("data", [])
-        for item in rows:
-            if not isinstance(item, dict):
+        r = s.get("https://nsearchives.nseindia.com/content/equities/sec_list.csv", timeout=15)
+        if r.status_code != 200 or "SYMBOL" not in r.text[:250]:
+            return {}
+        out: Dict[str, str] = {}
+        for row in csv.DictReader(io.StringIO(r.text)):
+            sym = str(row.get("Symbol", row.get("SYMBOL", ""))).strip().upper()
+            series = str(row.get("Series", row.get("SERIES", ""))).strip().upper()
+            band = str(row.get("Band", row.get("BAND", ""))).strip().upper().replace("%", "").strip()
+            rem = str(row.get("Remarks", row.get("REMARKS", ""))).strip().upper()
+            if not sym or series != "EQ" or band not in ("20", "NO BAND", "NOBAND"):
                 continue
-            sym = str(item.get("symbol", "")).strip().upper()
-            if not sym:
+            if re.search(r"(ASM|GSM|ESM|T2T|SURV)", rem):
                 continue
-            raw_pct = item.get("promoterPledge", item.get("percPromoterShares", item.get("pledgePct", 0)))
-            try:
-                pct = float(str(raw_pct or 0).replace("%", "").strip())
-            except Exception:
-                pct = 0.0
-            if pct > out.get(sym, 0.0):
-                out[sym] = pct
+            if active_syms and sym not in active_syms and band not in ("NO BAND", "NOBAND"):
+                continue
+            out[sym] = "NO BAND" if band == "NOBAND" else band
+        return out
     except Exception:
-        pass
-    return out
+        return {}
+
+
+def fetch_tv_satellite_sectors(sat_symbols: List[str]) -> Dict[str, str]:
+    """Classify satellite tickers into real 12 NSE sectors via TradingView India scan."""
+    targets = [f"NSE:{s}" for s in (sat_symbols or []) if s]
+    if not targets:
+        return {}
+    try:
+        r = requests.post(
+            "https://scanner.tradingview.com/india/scan",
+            json={"symbols": {"tickers": targets, "query": {"types": []}}, "columns": ["name", "sector", "industry"]},
+            headers={"User-Agent": "Mozilla/5.0", "Content-Type": "application/json"},
+            timeout=10,
+        )
+        if r.status_code != 200:
+            return {}
+        data = r.json().get("data", []) or []
+        out: Dict[str, str] = {}
+        for item in data:
+            raw_s = str(item.get("s", ""))
+            sym = raw_s.split(":")[1].strip().upper() if ":" in raw_s else ""
+            cols = item.get("d", []) or []
+            tv_sec = cols[1] if len(cols) > 1 else ""
+            tv_ind = cols[2] if len(cols) > 2 else ""
+            if sym:
+                mapped = map_tv_sector_to_nse(str(tv_sec or ""), str(tv_ind or ""))
+                if mapped != "SATELLITE":
+                    out[sym] = mapped
+        return out
+    except Exception:
+        return {}
 
 
 def fetch_preopen_fo(s: requests.Session) -> Dict[str, Dict[str, float]]:
@@ -802,20 +869,23 @@ def build_quant_daily_cache(
     sat_symbols: List[str] = []
 
     core_set = set(UNIVERSE_SYMBOLS)
+    sec_list_map: Dict[str, str] = {}
+    tv_sat_sectors: Dict[str, str] = {}
     if not offline:
         sess = build_nse_session()
         bhav_date, bhav_today = fetch_latest_sec_bhav(sess, now_ist)
         official_index_prev_close = fetch_official_index_closes(sess, now_ist, cutoff_date=as_of_date, offline=False)
         fii_data = fetch_fii_flows(sess, now_ist, cutoff_date=as_of_date)
         mwpl_map = fetch_mwpl_map(sess, now_ist, cutoff_date=as_of_date)
-        isin_map = fetch_latest_udiff_isin(sess, now_ist)
         fo_ban = fetch_fo_ban(sess)
-        pledge_map = fetch_pledge_map(sess)
         catalyst_events = harvest_primary_filings(sess, UNIVERSE_SYMBOLS, limit=20)
         if mode == "preopen":
             preopen_map = fetch_preopen_fo(sess)
         sat_symbols = select_dynamic_satellites(bhav_today, catalyst_events, set(fo_ban), core_set, max_sat=15, preopen_map=preopen_map)
         active_set = core_set | set(sat_symbols)
+        tv_sat_sectors = fetch_tv_satellite_sectors(sat_symbols)
+        liq_syms = {sym for sym, st in bhav_today.items() if (st.get("close", 0.0) * st.get("qty", 0.0)) >= 25e7}
+        sec_list_map = fetch_sec_list_bands(sess, active_syms=(active_set | liq_syms))
         if bhav_date and bhav_today:
             ats_hist[bhav_date] = {sym: round(v["ats"], 2) for sym, v in bhav_today.items() if sym in active_set}
             keep_dates = sorted(ats_hist.keys())[-25:]
@@ -825,26 +895,8 @@ def build_quant_daily_cache(
     all_symbols = UNIVERSE_SYMBOLS + [s for s in sat_symbols if s not in core_set]
     daily_map, bars5_map = load_daily_and_5m_history(all_symbols, cutoff_date=as_of_date, offline=offline)
 
-    ret_series: Dict[str, pd.Series] = {}
-    for sym, df1 in daily_map.items():
-        if len(df1) >= 21:
-            r = df1["Close"].pct_change().dropna().tail(20)
-            r = r[r.abs() < 0.30]
-            if len(r) >= 15:
-                ret_series[sym] = r
-    corr_peers: Dict[str, List[str]] = {}
-    if len(ret_series) >= 2:
-        corr_df = pd.DataFrame(ret_series).corr()
-        for sym in corr_df.columns:
-            peers = [
-                f"{p}:{corr_df.at[sym, p]:.2f}"
-                for p in corr_df.columns
-                if p != sym and np.isfinite(corr_df.at[sym, p]) and corr_df.at[sym, p] >= 0.65
-            ]
-            peers.sort(key=lambda x: -float(x.split(":")[1]))
-            corr_peers[sym] = peers[:5]
-
     stocks_rows: List[Dict[str, Any]] = []
+    stock_daily_meta: Dict[str, List[float]] = {}
     ban_set = set(fo_ban)
 
     for sym in all_symbols:
@@ -857,16 +909,6 @@ def build_quant_daily_cache(
         yz_20 = yang_zhang_vol(d_bars, window=20)
         if not math.isfinite(yz_20):
             yz_20 = 0.0
-
-        s_edge = float("nan")
-        if df5 is not None and len(df5) >= 20:
-            sub5 = df5.tail(40)
-            s_edge = edge_spread(sub5["Open"].values, sub5["High"].values, sub5["Low"].values, sub5["Close"].values)
-        if not math.isfinite(s_edge):
-            sub1 = df1.tail(22)
-            s_edge = edge_spread(sub1["Open"].values, sub1["High"].values, sub1["Low"].values, sub1["Close"].values)
-        if not math.isfinite(s_edge):
-            s_edge = 0.0
 
         ats_vals = [ats_hist[d].get(sym) for d in sorted(ats_hist.keys())[-21:] if sym in ats_hist[d]]
         if len(ats_vals) >= 6:
@@ -881,37 +923,40 @@ def build_quant_daily_cache(
             ats_z = 0.0
 
         last_close = float(df1["Close"].iloc[-1])
-        df1_tail25 = df1.tail(25)
-        adj_ratios = (df1_tail25["Open"] / df1_tail25["Close"].shift(1)).dropna()
-        has_unadj_split = bool((adj_ratios < 0.65).any() or (adj_ratios > 1.55).any())
-        high_52w = float(df1["High"].tail(10).max() if has_unadj_split else df1["High"].max())
-        dd_52w = (last_close - high_52w) / high_52w if high_52w > 0 else 0.0
-        pledge_pct = float(pledge_map.get(sym, 0.0))
-        if pledge_pct >= 25.0 and dd_52w <= -0.25:
-            pledge_flag = f"HIGH_STRESS({pledge_pct:.0f}%/DD{dd_52w*100:.0f}%)"
-        elif pledge_pct >= 20.0:
-            pledge_flag = f"WATCH({pledge_pct:.0f}%)"
-        else:
-            pledge_flag = "OK"
+        bhav_close = float(bhav_today.get(sym, {}).get("close", 0.0) or 0.0)
+        off_prev_close = bhav_close if bhav_close > 0 else last_close
+
+        # 14-day Daily ATR% + 3-day return offloaded from GAS 1Y Yahoo loop
+        trs = []
+        for idx_b in range(1, len(d_bars)):
+            hb, lb, pc_b = d_bars[idx_b]["h"], d_bars[idx_b]["l"], d_bars[idx_b - 1]["c"]
+            if pc_b > 0 and hb >= lb:
+                trs.append(max(hb - lb, abs(hb - pc_b), abs(lb - pc_b)))
+        avg_tr = (sum(trs[-14:]) / min(14, len(trs))) if trs else 0.0
+        atr14_pct = round((avg_tr / off_prev_close) * 100.0, 2) if off_prev_close > 0 and avg_tr > 0 else 2.5
+        base_3d = float(df1["Close"].iloc[-4]) if len(df1) >= 4 else off_prev_close
+        ret_3d_pct = round(((off_prev_close - base_3d) / base_3d) * 100.0, 2) if base_3d > 0 else 0.0
+        stock_daily_meta[sym] = [round(off_prev_close, 2), atr14_pct, ret_3d_pct]
 
         noise_14 = compute_noise_area_14d(df5, df1)
         pre = preopen_map.get(sym, {})
         adv_inr_val = float((df1["Close"].tail(20) * df1["Volume"].tail(20)).mean()) if ("Volume" in df1.columns and len(df1) >= 20) else 5e8
         mwpl_val = float(mwpl_map.get(sym, 95.0 if sym in ban_set else 0.0))
+        sec_resolved = CORE_SECTOR_MAP.get(sym) or tv_sat_sectors.get(sym) or "SATELLITE"
 
         stocks_rows.append({
             "Symbol": sym,
-            "ISIN": isin_map.get(sym, ""),
-            "EDGE_Spread": round(float(s_edge), 6),
+            "ISIN": "",
+            "EDGE_Spread": 0.0,
             "YZ_Vol": round(float(yz_20), 6),
             "Avg_Trade_Size_Z": round(float(ats_z), 3),
             "Noise_Area_pct": round(float(noise_14), 3),
-            "Pledge_LTV_Flag": pledge_flag,
+            "Pledge_LTV_Flag": "OK",
             "FO_Ban": sym in ban_set,
             "PreOpen_IEP": float(pre.get("iep", 0.0)),
             "PreOpen_Gap_pct": float(pre.get("gap_pct", 0.0)),
-            "Corr_Peers_065": ",".join(corr_peers.get(sym, [])),
-            "Sector": CORE_SECTOR_MAP.get(sym, "SATELLITE"),
+            "Corr_Peers_065": "",
+            "Sector": sec_resolved,
             "MWPL_Pct": round(mwpl_val, 2),
             "ADV_INR": round(adv_inr_val, 2),
             "PreOpen_Basis_Shock_bps": float(pre.get("basis_shock_bps", 0.0)),
@@ -954,6 +999,8 @@ def build_quant_daily_cache(
             "base_shrink": 0.20,
             "official_index_prev_close": official_index_prev_close,
             "fii_data": fii_data,
+            "sec_list": sec_list_map,
+            "stock_daily_meta": stock_daily_meta,
         },
         "stocks": stocks_rows,
     }

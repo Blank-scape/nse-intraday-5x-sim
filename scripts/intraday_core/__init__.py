@@ -22,6 +22,7 @@ from .risk_and_exits import (
 from .execution_model import (
     edge_rolling,
     edge_spread,
+    estimate_adv_tiered_exec_cost,
     estimate_oneway_exec_cost,
     evaluate_delise_limit_fill,
     get_session_timings,
@@ -46,6 +47,7 @@ __all__ = [
     "edge_rolling",
     "yang_zhang_vol",
     "realized_semivariance_and_bns_jump",
+    "estimate_adv_tiered_exec_cost",
     "estimate_oneway_exec_cost",
     "evaluate_delise_limit_fill",
     "get_session_timings",

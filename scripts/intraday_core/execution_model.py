@@ -293,6 +293,52 @@ def estimate_oneway_exec_cost(
     }
 
 
+DEFAULT_ADV_TIERS_CR = (
+    (500.0, 2.0),
+    (150.0, 3.5),
+    (50.0, 5.5),
+    (0.0, 8.0),
+)
+
+
+def estimate_adv_tiered_exec_cost(
+    price: float,
+    order_qty: float,
+    adv_inr: float = 5e8,
+    side: str = "BUY",
+    hhmm: int = 1000,
+    sell_asymmetry: float = 1.15,
+    open_burst_mult: float = 1.35,
+    open_burst_hhmm_end: int = 940,
+    adv_tiers_cr: Sequence[tuple] = DEFAULT_ADV_TIERS_CR,
+) -> Dict[str, float]:
+    """
+    Deterministic v24.0 ADV_TIERED_BPS one-way slippage model matching config/strategy_contract.json.
+    """
+    px = max(0.0, float(price))
+    qty = max(0.0, float(order_qty))
+    adv_cr = (float(adv_inr) / 1e7) if (adv_inr and float(adv_inr) > 0.0) else 50.0
+    base_bps = 8.0
+    for min_cr, bps in adv_tiers_cr:
+        if adv_cr >= float(min_cr):
+            base_bps = float(bps)
+            break
+
+    side_u = str(side or "BUY").upper()
+    side_mult = float(sell_asymmetry) if side_u in ("SELL", "SHORT", "EXIT_LONG") else 1.0
+    burst_mult = float(open_burst_mult) if (hhmm is not None and int(hhmm) < int(open_burst_hhmm_end)) else 1.0
+    rate = round((base_bps / 10000.0) * side_mult * burst_mult, 6)
+    return {
+        "oneway_rate": rate,
+        "bps": rate * 10000.0,
+        "base_bps": base_bps,
+        "side_mult": side_mult,
+        "burst_mult": burst_mult,
+        "per_share_inr": px * rate,
+        "total_inr": px * qty * rate,
+    }
+
+
 def evaluate_delise_limit_fill(
     side: str,
     limit_px: float,
