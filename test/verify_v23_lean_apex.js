@@ -959,7 +959,101 @@ function runAll() {
   }
   console.log("[PASS] Test 24: Pre-deploy hotfix items (non-5m 1m tick, 35-col ledger, T-1 prevClose, TV L/S interleave, throttled risk <650, Flash-first P0B) verified.");
 
-  console.log("\nALL 24 v24.0 APEX-PRIME SUITES PASSED (0 FAILURES).");
+  // === TEST 25: GAS V8 File-#1 TDZ Hoisting, TradingView Query/Slug Formatting, Fill_Latency_Sec (+300s) ===
+  const vm = require("vm");
+  const rootDir25 = require("path").join(__dirname, "..");
+  const codeSrc = require("fs").readFileSync(require("path").join(rootDir25, "Code.gs"), "utf8");
+  const contractSrc = require("fs").readFileSync(require("path").join(rootDir25, "Contract_And_Tests.gs"), "utf8");
+  const gasSandbox = vm.createContext({
+    console: console,
+    Logger: { log: () => {} },
+    SpreadsheetApp: {},
+    PropertiesService: {},
+    CacheService: {},
+    ScriptApp: {},
+    LockService: {},
+    Utilities: { newBlob: s => ({ getBytes: () => Buffer.from(String(s), "utf8") }) },
+    UrlFetchApp: {}
+  });
+  // Simulate GAS V8 bundle where Code.gs (File #1) runs before Contract_And_Tests.gs (File #2) without require()
+  vm.runInContext(codeSrc + "\n;\n" + contractSrc, gasSandbox);
+  const gasExports = vm.runInContext("({ ENGINE_VERSION, GUARDRAILS, NSE_HOLIDAYS, STRATEGY_CONTRACT, runPreflightSuite_ })", gasSandbox);
+  assert.strictEqual(gasExports.ENGINE_VERSION, "v24.0-APEX-PRIME", "GAS V8 File-#1 load must evaluate ENGINE_VERSION without TDZ");
+  assert(gasExports.GUARDRAILS && gasExports.GUARDRAILS.SL_MIN_PCT === 0.0085, "GAS V8 File-#1 load must initialize GUARDRAILS via hoisted getStrategyContract_()");
+  assert(gasExports.NSE_HOLIDAYS && gasExports.NSE_HOLIDAYS["2026-01-26"] === true, "GAS V8 File-#1 load must initialize NSE_HOLIDAYS");
+  assert.strictEqual(gasExports.STRATEGY_CONTRACT.engine_version, "v24.0-APEX-PRIME", "STRATEGY_CONTRACT must also initialize cleanly in File-#2");
+  assert.strictEqual(gasExports.runPreflightSuite_(), true, "runPreflightSuite_ must pass in GAS V8 File-#1 -> File-#2 load order");
+
+  const t25Env = installMockEnv({ engineMode: "AUTO_LIVE", initialProps: { GEMINI_API_KEYS: "AIzaT25Key" } });
+  try {
+    // 25B: TV payload omits query when >=40 tickers passed & maps M&M / BAJAJ-AUTO <-> M_M / BAJAJ_AUTO
+    let payloadWithUniv = null;
+    let payloadNoUniv = null;
+    t25Env.setHttpRouter((url, opts) => {
+      if (url.includes("scanner.tradingview.com")) {
+        const pl = JSON.parse(opts.payload);
+        if (pl.symbols && Array.isArray(pl.symbols.tickers) && pl.symbols.tickers.length >= 40) {
+          payloadWithUniv = pl;
+        } else {
+          payloadNoUniv = pl;
+        }
+        const isAsc = pl.sort.sortOrder === "asc";
+        const rows = isAsc
+          ? [{ s: "NSE:BAJAJ_AUTO", d: ["BAJAJ_AUTO", 9000, -1.8, 180, 1.4, "Consumer Durables", "AUTO", 2.6e12, 120000] }]
+          : [{ s: "NSE:M_M", d: ["M_M", 3000, 2.2, 70, 1.7, "Consumer Durables", "AUTO", 3.7e12, 250000] }];
+        return { code: 200, body: JSON.stringify({ data: rows }) };
+      }
+      return { code: 200, body: "{}" };
+    });
+    const univSlugs = ["M&M", "BAJAJ-AUTO"];
+    for (let u = 0; u < 40; u++) univSlugs.push("U" + u);
+    const tvResUniv = engine.fetchTradingViewTop50_({ "M&M": "NO BAND", "BAJAJ-AUTO": "NO BAND" }, null, univSlugs);
+    assert(payloadWithUniv && payloadWithUniv.symbols.query === undefined, "TV scan with >=40 tickers must omit empty query.types");
+    assert(payloadWithUniv.symbols.tickers.includes("NSE:M_M") && payloadWithUniv.symbols.tickers.includes("NSE:BAJAJ_AUTO"), "TV scan must format M&M/BAJAJ-AUTO as NSE:M_M/NSE:BAJAJ_AUTO");
+    assert(!payloadWithUniv.symbols.tickers.includes("NSE:M&M") && !payloadWithUniv.symbols.tickers.includes("NSE:BAJAJ-AUTO"), "TV scan must not send unmapped & or - slugs");
+    assert(tvResUniv.some(r => r.symbol === "M&M") && tvResUniv.some(r => r.symbol === "BAJAJ-AUTO"), "TV scan must reverse-map NSE:M_M -> M&M and NSE:BAJAJ_AUTO -> BAJAJ-AUTO");
+
+    const tvResBroad = engine.fetchTradingViewTop50_({ "M&M": "NO BAND", "BAJAJ-AUTO": "NO BAND" }, null, null);
+    assert(payloadNoUniv && payloadNoUniv.symbols.query && Array.isArray(payloadNoUniv.symbols.query.types) && payloadNoUniv.symbols.query.types[0] === "stock", "Broad TV scan without universe filter must include query.types=['stock']");
+    assert(tvResBroad.some(r => r.symbol === "M&M"), "Broad TV scan must also reverse-map NSE:M_M -> M&M");
+
+    // 25C: Fill_Latency_Sec measures seconds elapsed after 5m bar close (signalBarTs + 300)
+    const tSh25 = t25Env.ss.getSheetByName("Active_Trade_Tickets");
+    const tCol25 = contract.bindSchema_("Active_Trade_Tickets", tSh25.getRange(4, 1, 1, 21).getValues()[0]);
+    const wm25 = {}, sys25 = { usedSymbols: {} };
+    const barStart25 = 1764561600;
+    const commitOk = engine.handleP1DecisionCommit_(
+      t25Env.ss,
+      {
+        personaId: "DETERMINISTIC_DIRECT",
+        interruptId: "INT_25",
+        setup: {
+          symbol: "M&M", playbook: "E1_ORB_DRIVE", direction: "LONG", qScore: 76,
+          signalPx: 3000, entryTrigger: 3000, stopLoss: 2965, target1: 3064.75, target2: 3129.5,
+          qty: 24, riskBudgetInr: 850, isFno: true, candHash: "h25", stageHigh: 3005, stageLow: 2985,
+          equitySnapshot: 100000, signalBarTs: barStart25, remAtrPct: 2.5,
+          qStock: { advInr: 6e9, sector: "AUTO" }
+        },
+        res: { model: "DETERMINISTIC_DIRECT", latencyMs: 0 },
+        decision: { verdict: "ALLOW", flagsStr: "DETERMINISTIC", pFail: 0, reason: "OK", sizeMult: 1.0 },
+        postAiLivePx: 3001
+      },
+      { regime: "TREND_FULL" },
+      { dateStr: "2026-12-01", isoStamp: "2026-12-01 09:35:05", epochSec: barStart25 + 305, totalMinutes: 575 },
+      tSh25, tCol25, wm25, { "M&M": { price: 3001 } }, sys25, 5, t25Env.props
+    );
+    const vSh25 = t25Env.ss.getSheetByName("AI_Veto_Audit_Log");
+    const vLast25 = vSh25 && vSh25.getLastRow() >= 2 ? vSh25.getRange(vSh25.getLastRow(), 1, 1, 21).getValues()[0] : [];
+    assert.strictEqual(commitOk, true, "Test 25 commit must succeed (veto row: " + JSON.stringify(vLast25) + ")");
+    const wmKeys = Object.keys(wm25);
+    assert.strictEqual(wmKeys.length, 1);
+    assert.strictEqual(wm25[wmKeys[0]].fillLatencySec, 5, "Fill_Latency_Sec must be 5s after 5m bar close, not 305s");
+  } finally {
+    t25Env.restore();
+  }
+  console.log("[PASS] Test 25: GAS V8 TDZ hoisting, TradingView query/slug reverse-mapping, and Fill_Latency_Sec (+300s) verified.");
+
+  console.log("\nALL 25 v24.0 APEX-PRIME SUITES PASSED (0 FAILURES).");
 }
 
 runAll();

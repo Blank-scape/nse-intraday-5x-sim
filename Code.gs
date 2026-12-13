@@ -21,6 +21,9 @@ if (typeof module !== "undefined" && typeof require !== "undefined" && typeof gl
   Object.assign(globalThis, require("./Contract_And_Tests.gs"));
 }
 
+// Use hoisted getStrategyContract_() so Code.gs can sit at file #1 in GAS V8 without TDZ on STRATEGY_CONTRACT.
+const _SC = getStrategyContract_();
+
 const ENGINE_VERSION = "v24.0-APEX-PRIME";
 const TIMEZONE_IST = "Asia/Kolkata";
 const STARTING_CAPITAL_INR = 100000;
@@ -63,57 +66,57 @@ const LEGACY_BLOAT_TABS = Object.freeze([
 const GUARDRAILS = Object.freeze({
   STARTING_CAPITAL: 100000,
   LEVERAGE_MAX: 5,
-  MAX_SINGLE_NOTIONAL_FRAC: STRATEGY_CONTRACT.sizing.max_single_notional_bp_frac,
-  MAX_NOTIONAL_INR: STRATEGY_CONTRACT.sizing.notional_max_inr,
-  RISK_PCT_BASE: STRATEGY_CONTRACT.sizing.base_risk_pct_equity,
-  RISK_PCT_TREND: STRATEGY_CONTRACT.sizing.base_risk_pct_equity,
-  RISK_PCT_SELECTIVE: STRATEGY_CONTRACT.sizing.base_risk_pct_equity * STRATEGY_CONTRACT.regime_and_risk.regime_multipliers.SELECTIVE_ROTATION.risk_mult,
-  RISK_PCT_COOLDOWN: STRATEGY_CONTRACT.sizing.base_risk_pct_equity * 0.60,
-  RISK_FLOOR_INR: STRATEGY_CONTRACT.sizing.risk_inr_floor,
-  RISK_CAP_INR: STRATEGY_CONTRACT.sizing.risk_inr_cap,
+  MAX_SINGLE_NOTIONAL_FRAC: _SC.sizing.max_single_notional_bp_frac,
+  MAX_NOTIONAL_INR: _SC.sizing.notional_max_inr,
+  RISK_PCT_BASE: _SC.sizing.base_risk_pct_equity,
+  RISK_PCT_TREND: _SC.sizing.base_risk_pct_equity,
+  RISK_PCT_SELECTIVE: _SC.sizing.base_risk_pct_equity * _SC.regime_and_risk.regime_multipliers.SELECTIVE_ROTATION.risk_mult,
+  RISK_PCT_COOLDOWN: _SC.sizing.base_risk_pct_equity * 0.60,
+  RISK_FLOOR_INR: _SC.sizing.risk_inr_floor,
+  RISK_CAP_INR: _SC.sizing.risk_inr_cap,
   RISK_THROTTLED_FLOOR_INR: 350,
-  MAX_DAILY_LOSS_PCT: STRATEGY_CONTRACT.regime_and_risk.daily_max_loss_pct,
-  DAILY_MAX_LOSS_FLOOR_INR: STRATEGY_CONTRACT.regime_and_risk.daily_max_loss_floor_inr,
-  MAX_TRADES_PER_DAY: STRATEGY_CONTRACT.regime_and_risk.max_trades_per_day,
-  MAX_TRADES_PER_MONTH: STRATEGY_CONTRACT.regime_and_risk.max_trades_per_month,
-  SL_MIN_PCT: STRATEGY_CONTRACT.sizing.sl_min_pct,
-  SL_MAX_PCT: STRATEGY_CONTRACT.sizing.sl_max_pct_tech,
-  SL_PLAYBOOK_A_MAX_PCT: STRATEGY_CONTRACT.sizing.sl_max_pct_catalyst,
-  SL_WIDE_THESIS_MAX_PCT: STRATEGY_CONTRACT.sizing.sl_max_pct_catalyst,
-  SL_DAILY_ATR_MULT: STRATEGY_CONTRACT.sizing.sl_daily_atr_mult,
-  MIN_EVEN_QTY: STRATEGY_CONTRACT.sizing.min_even_qty,
-  PRICE_MIN: STRATEGY_CONTRACT.sizing.price_min_inr,
-  PRICE_MAX: STRATEGY_CONTRACT.sizing.price_max_inr,
-  MIN_MCAP_LONG_CR: STRATEGY_CONTRACT.signals_and_playbooks.min_mcap_long_cr,
-  MIN_MCAP_SHORT_CR: STRATEGY_CONTRACT.signals_and_playbooks.min_mcap_short_cr,
-  MIN_TURNOVER_CR: STRATEGY_CONTRACT.signals_and_playbooks.min_adv_cr,
-  DAILY_ATR_MIN_PCT: STRATEGY_CONTRACT.signals_and_playbooks.daily_atr_min_pct,
-  DAILY_ATR_MAX_PCT: STRATEGY_CONTRACT.signals_and_playbooks.daily_atr_max_pct,
-  Q_SCORE_CUTOFF: STRATEGY_CONTRACT.signals_and_playbooks.q_score_cutoff_catalyst,
-  Q_SCORE_CUTOFF_TECH: STRATEGY_CONTRACT.signals_and_playbooks.q_score_cutoff_tech,
-  Q_SCORE_HIGH_TIER: STRATEGY_CONTRACT.signals_and_playbooks.q_score_cutoff_tech,
-  EXPIRY_MIDDAY_RVOL_MIN: STRATEGY_CONTRACT.signals_and_playbooks.expiry_midday_rvol_min,
+  MAX_DAILY_LOSS_PCT: _SC.regime_and_risk.daily_max_loss_pct,
+  DAILY_MAX_LOSS_FLOOR_INR: _SC.regime_and_risk.daily_max_loss_floor_inr,
+  MAX_TRADES_PER_DAY: _SC.regime_and_risk.max_trades_per_day,
+  MAX_TRADES_PER_MONTH: _SC.regime_and_risk.max_trades_per_month,
+  SL_MIN_PCT: _SC.sizing.sl_min_pct,
+  SL_MAX_PCT: _SC.sizing.sl_max_pct_tech,
+  SL_PLAYBOOK_A_MAX_PCT: _SC.sizing.sl_max_pct_catalyst,
+  SL_WIDE_THESIS_MAX_PCT: _SC.sizing.sl_max_pct_catalyst,
+  SL_DAILY_ATR_MULT: _SC.sizing.sl_daily_atr_mult,
+  MIN_EVEN_QTY: _SC.sizing.min_even_qty,
+  PRICE_MIN: _SC.sizing.price_min_inr,
+  PRICE_MAX: _SC.sizing.price_max_inr,
+  MIN_MCAP_LONG_CR: _SC.signals_and_playbooks.min_mcap_long_cr,
+  MIN_MCAP_SHORT_CR: _SC.signals_and_playbooks.min_mcap_short_cr,
+  MIN_TURNOVER_CR: _SC.signals_and_playbooks.min_adv_cr,
+  DAILY_ATR_MIN_PCT: _SC.signals_and_playbooks.daily_atr_min_pct,
+  DAILY_ATR_MAX_PCT: _SC.signals_and_playbooks.daily_atr_max_pct,
+  Q_SCORE_CUTOFF: _SC.signals_and_playbooks.q_score_cutoff_catalyst,
+  Q_SCORE_CUTOFF_TECH: _SC.signals_and_playbooks.q_score_cutoff_tech,
+  Q_SCORE_HIGH_TIER: _SC.signals_and_playbooks.q_score_cutoff_tech,
+  EXPIRY_MIDDAY_RVOL_MIN: _SC.signals_and_playbooks.expiry_midday_rvol_min,
   SLIPPAGE_ABORT_PCT: 0.0035,
-  MIN_1R_TO_FRIC_MULT: STRATEGY_CONTRACT.sizing.min_1r_to_friction_multiple,
-  FEE_TO_REWARD_FLOOR: STRATEGY_CONTRACT.sizing.min_t1_to_friction_multiple,
-  MAX_FRIC_TO_RISK_PCT: STRATEGY_CONTRACT.sizing.max_friction_to_1r_pct,
-  STEP1_LOCK_TRIGGER_R: STRATEGY_CONTRACT.exits.step1_lock_trigger_r,
-  STEP1_LOCK_SL_R: STRATEGY_CONTRACT.exits.step1_lock_sl_r,
-  RISK_BE_TRIGGER_R: STRATEGY_CONTRACT.exits.true_net_be_trigger_r,
-  T1_TARGET_R: STRATEGY_CONTRACT.sizing.t1_target_r,
-  T1_LOCK_SL_R: STRATEGY_CONTRACT.exits.t1_lock_sl_r,
-  T1_CHANDELIER_ATR_MULT: STRATEGY_CONTRACT.exits.t1_chandelier_atr_mult,
-  T1_ROOM_MULT: STRATEGY_CONTRACT.sizing.t1_room_atr_mult,
-  MFE_TIME_STOP_MINS: STRATEGY_CONTRACT.exits.stagnation_tech.min_hold_mins,
-  MFE_TIME_STOP_MIN_R: STRATEGY_CONTRACT.exits.stagnation_tech.max_peak_r,
-  CONSECUTIVE_LOSS_MIN_R: STRATEGY_CONTRACT.regime_and_risk.consecutive_loss_min_r,
-  PROFIT_FLOOR_ENABLED: STRATEGY_CONTRACT.regime_and_risk.profit_floor_enabled,
-  PROFIT_FLOOR_TRIGGER_R: STRATEGY_CONTRACT.regime_and_risk.profit_floor_trigger_r,
-  PROFIT_FLOOR_LOCK_FRAC: STRATEGY_CONTRACT.regime_and_risk.profit_floor_lock_frac,
-  IN_FLIGHT_LOCK_TTL_SEC: STRATEGY_CONTRACT.runtime_safety.in_flight_lock_ttl_sec,
-  TICK_WALL_CLOCK_BUDGET_MS: STRATEGY_CONTRACT.runtime_safety.tick_wall_clock_budget_ms,
-  QUOTE_MAX_STALENESS_SEC: STRATEGY_CONTRACT.runtime_safety.quote_max_staleness_sec,
-  AUTO_HOLIDAY_TTL_SEC: STRATEGY_CONTRACT.runtime_safety.auto_holiday_cache_ttl_sec,
+  MIN_1R_TO_FRIC_MULT: _SC.sizing.min_1r_to_friction_multiple,
+  FEE_TO_REWARD_FLOOR: _SC.sizing.min_t1_to_friction_multiple,
+  MAX_FRIC_TO_RISK_PCT: _SC.sizing.max_friction_to_1r_pct,
+  STEP1_LOCK_TRIGGER_R: _SC.exits.step1_lock_trigger_r,
+  STEP1_LOCK_SL_R: _SC.exits.step1_lock_sl_r,
+  RISK_BE_TRIGGER_R: _SC.exits.true_net_be_trigger_r,
+  T1_TARGET_R: _SC.sizing.t1_target_r,
+  T1_LOCK_SL_R: _SC.exits.t1_lock_sl_r,
+  T1_CHANDELIER_ATR_MULT: _SC.exits.t1_chandelier_atr_mult,
+  T1_ROOM_MULT: _SC.sizing.t1_room_atr_mult,
+  MFE_TIME_STOP_MINS: _SC.exits.stagnation_tech.min_hold_mins,
+  MFE_TIME_STOP_MIN_R: _SC.exits.stagnation_tech.max_peak_r,
+  CONSECUTIVE_LOSS_MIN_R: _SC.regime_and_risk.consecutive_loss_min_r,
+  PROFIT_FLOOR_ENABLED: _SC.regime_and_risk.profit_floor_enabled,
+  PROFIT_FLOOR_TRIGGER_R: _SC.regime_and_risk.profit_floor_trigger_r,
+  PROFIT_FLOOR_LOCK_FRAC: _SC.regime_and_risk.profit_floor_lock_frac,
+  IN_FLIGHT_LOCK_TTL_SEC: _SC.runtime_safety.in_flight_lock_ttl_sec,
+  TICK_WALL_CLOCK_BUDGET_MS: _SC.runtime_safety.tick_wall_clock_budget_ms,
+  QUOTE_MAX_STALENESS_SEC: _SC.runtime_safety.quote_max_staleness_sec,
+  AUTO_HOLIDAY_TTL_SEC: _SC.runtime_safety.auto_holiday_cache_ttl_sec,
   GAP_EXHAUSTION_ATR_MULT: 0.85,
   BASIS_SHOCK_BPS: 150,
   MWPL_BAN_WARN_PCT: 88.0,
@@ -131,10 +134,10 @@ const GUARDRAILS = Object.freeze({
   GAP_SETTLE_HHMM: 916
 });
 
-const MACRO_EVENT_DAYS = Object.freeze(Object.assign({}, STRATEGY_CONTRACT.calendar.macro_event_days));
+const MACRO_EVENT_DAYS = Object.freeze(Object.assign({}, _SC.calendar.macro_event_days));
 
 const NSE_HOLIDAYS = Object.freeze(
-  STRATEGY_CONTRACT.calendar.nse_holidays.reduce(function (acc, d) { acc[d] = true; return acc; }, {})
+  _SC.calendar.nse_holidays.reduce(function (acc, d) { acc[d] = true; return acc; }, {})
 );
 
 // 68-stock liquid NSE core universe + 9 Official Indices + 3 Constituent Baskets
@@ -1243,8 +1246,14 @@ function fetchTradingViewTop50_(secMap, cache, universeSymsOpt) {
   if (cache && getHostCircuitOpen_(cache, "TV_SCAN")) return [];
 
   const gainers = [], losers = [];
+  const tvRevMap = { "M_M": "M&M", "BAJAJ_AUTO": "BAJAJ-AUTO" };
   const tvTickersFilter = (Array.isArray(universeSymsOpt) && universeSymsOpt.length >= 40)
-    ? universeSymsOpt.map(function (s) { return "NSE:" + s; })
+    ? universeSymsOpt.map(function (s) {
+        const clean = String(s || "").trim().toUpperCase();
+        const tvSlug = clean.replace(/[&-]/g, "_");
+        if (tvSlug !== clean) tvRevMap[tvSlug] = clean;
+        return "NSE:" + tvSlug;
+      })
     : [];
   const specs = [
     { target: gainers, sortBy: "change", sortOrder: "desc", minChg: 0.25, maxChg: 14.0 },
@@ -1262,7 +1271,9 @@ function fetchTradingViewTop50_(secMap, cache, universeSymsOpt) {
           { left: "relative_volume_10d_calc", operation: "greater", right: 1.15 }
         ],
         options: { lang: "en" }, markets: ["india"],
-        symbols: { query: { types: tvTickersFilter.length > 0 ? [] : ["stock"] }, tickers: tvTickersFilter },
+        symbols: tvTickersFilter.length > 0
+          ? { tickers: tvTickersFilter }
+          : { query: { types: ["stock"] }, tickers: [] },
         columns: ["name", "close", "change", "ATR", "relative_volume_10d_calc", "sector", "industry", "market_cap_basic", "volume"],
         sort: { sortBy: specs[s].sortBy, sortOrder: specs[s].sortOrder }, range: [0, 20]
       };
@@ -1274,7 +1285,8 @@ function fetchTradingViewTop50_(secMap, cache, universeSymsOpt) {
       const rows = (safeJsonParse_(res.getContentText(), {}).data) || [];
       for (let i = 0; i < rows.length; i++) {
         const d = rows[i].d || [];
-        const sym = (String(rows[i].s || "").split(":")[1] || String(d[0] || "")).trim().toUpperCase();
+        const rawSym = (String(rows[i].s || "").split(":")[1] || String(d[0] || "")).trim().toUpperCase();
+        const sym = tvRevMap[rawSym] || rawSym;
         const cmp = Number(d[1] || 0), atr = Number(d[3] || 0), vol = Number(d[8] || 0);
         if (!sym || vol <= 0 || (secMap && !secMap[sym])) continue;
         const dailyAtrPct = (cmp > 0 && atr > 0) ? Number(((atr / cmp) * 100).toFixed(2)) : 2.5;
@@ -4031,7 +4043,7 @@ function handleP1DecisionCommit_(ss, p1Pkg, gate, clock, ticketSh, ticketCol, wm
     entrySlipBaked: false,
     entryRegime: gate.regime,
     signalBarTs: Number(setup.signalBarTs || 0),
-    fillLatencySec: Number(setup.signalBarTs || 0) > 0 ? Math.max(0, clock.epochSec - Number(setup.signalBarTs)) : 0,
+    fillLatencySec: Number(setup.signalBarTs || 0) > 0 ? Math.max(0, clock.epochSec - (Number(setup.signalBarTs) + 300)) : 0,
     intended1RRupees: Number((execQty * slDistStored).toFixed(2)),
     qStockSnap: qStockCommit ? { advInr: qStockCommit.advInr, sector: qStockCommit.sector } : null
   };

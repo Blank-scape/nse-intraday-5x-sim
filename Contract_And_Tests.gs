@@ -8,8 +8,11 @@
 
 const CONTRACT_SCHEMA_VERSION = "24.0.0";
 
-const STRATEGY_CONTRACT = Object.freeze({
-  schema_version: "24.0.0",
+const STRATEGY_CONTRACT = getStrategyContract_();
+
+function getStrategyContract_() {
+  return Object.freeze({
+    schema_version: "24.0.0",
   engine_version: "v24.0-APEX-PRIME",
   timezone: "Asia/Kolkata",
   rounding: {
@@ -241,7 +244,8 @@ const STRATEGY_CONTRACT = Object.freeze({
     tv_prefilter_min_abs_chg_pct: 0.55,
     tv_prefilter_min_rvol: 1.15
   }
-});
+  });
+}
 
 const TAB_SCHEMAS = Object.freeze({
   Active_Trade_Tickets: {
@@ -527,7 +531,7 @@ function runPreflightSuite_() {
     const cfgPath = path.join(__dirname, "config", "strategy_contract.json");
     if (fs.existsSync(cfgPath)) {
       const diskContract = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
-      assert(JSON.stringify(diskContract) === JSON.stringify(STRATEGY_CONTRACT), "Contract_And_Tests STRATEGY_CONTRACT drifted from config/strategy_contract.json");
+      assert(JSON.stringify(diskContract) === JSON.stringify(getStrategyContract_()), "Contract_And_Tests STRATEGY_CONTRACT drifted from config/strategy_contract.json");
     }
   }
 
@@ -538,6 +542,7 @@ function runPreflightSuite_() {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     CONTRACT_SCHEMA_VERSION: CONTRACT_SCHEMA_VERSION,
+    getStrategyContract_: getStrategyContract_,
     STRATEGY_CONTRACT: STRATEGY_CONTRACT,
     TAB_SCHEMAS: TAB_SCHEMAS,
     getLedgerExpectedHeaders_: getLedgerExpectedHeaders_,
