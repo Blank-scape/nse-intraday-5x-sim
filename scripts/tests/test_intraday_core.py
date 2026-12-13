@@ -550,9 +550,41 @@ def test_pr3_tod_rvol_adx_and_contract_sizing():
     today += [_bar(720, 100, 101, 99, 100.5, v=160000.0, d="2026-11-26")]
     assert 1.9 <= compute_time_of_day_rvol(today, prev, 720) <= 2.1
 
-    sz_cap = size_vol_parity_v21(entry_px=1000.0, sl_px=991.5, gross_risk_inr=1100.0, max_leverage=5.0, equity=100000.0)
+    sz_cap = size_vol_parity_v21(entry_px=1000.0, sl_px=991.5, gross_risk_inr=1100.0, max_leverage=5.0, equity=100000.0, adv_inr=6e9)
     assert sz_cap["ok"] is True and sz_cap["notional"] <= 125000.0
     assert sz_cap["reward_to_friction"] >= 8.0
+
+
+def test_pr4_golden_cross_language_parity_15_fixtures():
+    import json
+    from pathlib import Path
+    from tests.generate_golden_parity import build_golden_fixtures
+
+    fix_path = Path(__file__).resolve().parents[2] / "test" / "golden_parity_fixtures.json"
+    disk = json.loads(fix_path.read_text(encoding="utf-8"))
+    live = build_golden_fixtures()
+    assert disk["count"] == 15
+    assert disk == live, "golden_parity_fixtures.json must match current intraday_core math"
+
+
+def test_pr4_5m_parquet_archiver_and_drift(tmp_path):
+    import pandas as pd
+    import importlib.util
+    from archive_5m_and_drift import append_5m_bars_to_archive, compute_sim_vs_live_drift
+
+    drift = compute_sim_vs_live_drift(offline=True)
+    assert drift["contract_schema_version"] == "24.0.0"
+    assert drift["nse_txn_pct"] == 0.0000307
+
+    if importlib.util.find_spec("pyarrow") is not None:
+        idx = pd.date_range("2026-12-01 09:15", periods=3, freq="5min", tz="Asia/Kolkata")
+        df = pd.DataFrame({"Open": [100.0, 101.0, 102.0], "High": [102.0, 103.0, 104.0], "Low": [99.0, 100.0, 101.0], "Close": [101.0, 102.0, 103.0], "Volume": [1000, 1100, 1200]}, index=idx)
+        arch_p = tmp_path / "test_5m.parquet"
+        r1 = append_5m_bars_to_archive({"TCS.NS": df}, archive_path=arch_p)
+        r2 = append_5m_bars_to_archive({"TCS.NS": df}, archive_path=arch_p)
+        assert r1["ok"] is True and r1["rows_total"] == 3
+        assert r2["rows_total"] == 3, "Duplicate timestamps must deduplicate cleanly"
+
 
 
 

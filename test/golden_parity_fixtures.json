@@ -1,0 +1,676 @@
+{
+  "schema_version": "24.0.0",
+  "count": 15,
+  "fixtures": [
+    {
+      "id": "case_01_small_long_subcap",
+      "kind": "friction_and_slippage",
+      "input": {
+        "direction": "LONG",
+        "qty": 20,
+        "entryPx": 500.0,
+        "exitPx": 510.0,
+        "advInr": 1000000000.0,
+        "hhmm": 1015
+      },
+      "expected": {
+        "statutory": 10.76,
+        "brokerage": 6.06,
+        "stt": 2.55,
+        "txnCharges": 0.62,
+        "sebiCharges": 0.02,
+        "stampDuty": 0.3,
+        "gst": 1.21,
+        "slipInRate": 0.00055,
+        "slipOutRate": 0.000633,
+        "dynSlipInr": 11.96,
+        "netPnlInr": 177.28
+      }
+    },
+    {
+      "id": "case_02_mid_long_exit_cap",
+      "kind": "friction_and_slippage",
+      "input": {
+        "direction": "LONG",
+        "qty": 60,
+        "entryPx": 1100.0,
+        "exitPx": 1120.0,
+        "advInr": 2000000000.0,
+        "hhmm": 1100
+      },
+      "expected": {
+        "statutory": 70.72,
+        "brokerage": 39.8,
+        "stt": 16.8,
+        "txnCharges": 4.09,
+        "sebiCharges": 0.13,
+        "stampDuty": 1.98,
+        "gst": 7.92,
+        "slipInRate": 0.00035,
+        "slipOutRate": 0.000402,
+        "dynSlipInr": 50.11,
+        "netPnlInr": 1079.17
+      }
+    },
+    {
+      "id": "case_03_nifty50_short_open_burst",
+      "kind": "friction_and_slippage",
+      "input": {
+        "direction": "SHORT",
+        "qty": 90,
+        "entryPx": 1000.0,
+        "exitPx": 988.0,
+        "advInr": 8000000000.0,
+        "hhmm": 930
+      },
+      "expected": {
+        "statutory": 79.06,
+        "brokerage": 40.0,
+        "stt": 22.5,
+        "txnCharges": 5.49,
+        "sebiCharges": 0.18,
+        "stampDuty": 2.67,
+        "gst": 8.22,
+        "slipInRate": 0.000311,
+        "slipOutRate": 0.00027,
+        "dynSlipInr": 52.0,
+        "netPnlInr": 948.94
+      }
+    },
+    {
+      "id": "case_04_midcap_long_loss",
+      "kind": "friction_and_slippage",
+      "input": {
+        "direction": "LONG",
+        "qty": 40,
+        "entryPx": 1000.0,
+        "exitPx": 990.0,
+        "advInr": 800000000.0,
+        "hhmm": 1130
+      },
+      "expected": {
+        "statutory": 42.25,
+        "brokerage": 23.88,
+        "stt": 9.9,
+        "txnCharges": 2.44,
+        "sebiCharges": 0.08,
+        "stampDuty": 1.2,
+        "gst": 4.75,
+        "slipInRate": 0.00055,
+        "slipOutRate": 0.000633,
+        "dynSlipInr": 47.07,
+        "netPnlInr": -489.32
+      }
+    },
+    {
+      "id": "case_05_small_adv_highpx_long",
+      "kind": "friction_and_slippage",
+      "input": {
+        "direction": "LONG",
+        "qty": 8,
+        "entryPx": 4500.0,
+        "exitPx": 4560.0,
+        "advInr": 300000000.0,
+        "hhmm": 1330
+      },
+      "expected": {
+        "statutory": 38.57,
+        "brokerage": 21.74,
+        "stt": 9.12,
+        "txnCharges": 2.23,
+        "sebiCharges": 0.07,
+        "stampDuty": 1.08,
+        "gst": 4.33,
+        "slipInRate": 0.0008,
+        "slipOutRate": 0.00092,
+        "dynSlipInr": 62.36,
+        "netPnlInr": 379.07
+      }
+    },
+    {
+      "id": "case_06_trend_normal_125k_ok",
+      "kind": "sizing",
+      "input": {
+        "entryPx": 1000.0,
+        "slPx": 991.0,
+        "slDist": 9.0,
+        "riskBudgetInr": 950.0,
+        "maxLeverage": 5.0,
+        "equity": 100000.0,
+        "wideThesis": false,
+        "direction": "LONG",
+        "remAtrPct": 2.5,
+        "advInr": 6000000000.0
+      },
+      "expected": {
+        "ok": true,
+        "qty": 104,
+        "notional": 104000.0,
+        "t1Px": 1016.65
+      }
+    },
+    {
+      "id": "case_07_short_floor_650_ok",
+      "kind": "sizing",
+      "input": {
+        "entryPx": 1200.0,
+        "slPx": 1215.0,
+        "slDist": 15.0,
+        "riskBudgetInr": 650.0,
+        "maxLeverage": 5.0,
+        "equity": 100000.0,
+        "wideThesis": false,
+        "direction": "SHORT",
+        "remAtrPct": 2.5,
+        "advInr": 2000000000.0
+      },
+      "expected": {
+        "ok": true,
+        "qty": 42,
+        "notional": 50400.0,
+        "t1Px": 1172.25
+      }
+    },
+    {
+      "id": "case_08_sub_55k_high_atr_allowed",
+      "kind": "sizing",
+      "input": {
+        "entryPx": 420.0,
+        "slPx": 412.0,
+        "slDist": 8.0,
+        "riskBudgetInr": 650.0,
+        "maxLeverage": 5.0,
+        "equity": 100000.0,
+        "wideThesis": false,
+        "direction": "LONG",
+        "remAtrPct": 3.2,
+        "advInr": 2000000000.0
+      },
+      "expected": {
+        "ok": false,
+        "qty": 0,
+        "notional": 0.0,
+        "t1Px": 0.0
+      }
+    },
+    {
+      "id": "case_09_tight_sl_below_min_reject",
+      "kind": "sizing",
+      "input": {
+        "entryPx": 1000.0,
+        "slPx": 993.0,
+        "slDist": 7.0,
+        "riskBudgetInr": 950.0,
+        "maxLeverage": 5.0,
+        "equity": 100000.0,
+        "wideThesis": false,
+        "direction": "LONG",
+        "remAtrPct": 2.5,
+        "advInr": 500000000.0
+      },
+      "expected": {
+        "ok": false,
+        "qty": 0,
+        "notional": 0.0,
+        "t1Px": 0.0
+      }
+    },
+    {
+      "id": "case_10_pre_cas_dec04",
+      "kind": "calendar",
+      "input": {
+        "dateStr": "2026-12-04"
+      },
+      "expected": {
+        "eodMlimit": 1507,
+        "eodAudit": 1535,
+        "expiryType": "NONE",
+        "euOpenMin": 810
+      }
+    },
+    {
+      "id": "case_11_post_cas_tue_expiry_dec08",
+      "kind": "calendar",
+      "input": {
+        "dateStr": "2026-12-08"
+      },
+      "expected": {
+        "eodMlimit": 1520,
+        "eodAudit": 1546,
+        "expiryType": "NIFTY_WEEKLY",
+        "euOpenMin": 810
+      }
+    },
+    {
+      "id": "case_12_diwali_holiday_nov10",
+      "kind": "calendar",
+      "input": {
+        "dateStr": "2026-11-10"
+      },
+      "expected": {
+        "eodMlimit": 1507,
+        "eodAudit": 1535,
+        "expiryType": "NONE",
+        "euOpenMin": 810
+      }
+    },
+    {
+      "id": "case_13_tod_rvol_1200",
+      "kind": "tod_rvol",
+      "input": {
+        "prevBars": [
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 560,
+            "o": 100,
+            "h": 101,
+            "l": 99,
+            "c": 100.5,
+            "v": 300000.0
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 715,
+            "o": 100,
+            "h": 101,
+            "l": 99,
+            "c": 100.5,
+            "v": 80000.0
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 720,
+            "o": 100,
+            "h": 101,
+            "l": 99,
+            "c": 100.5,
+            "v": 90000.0
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 725,
+            "o": 100,
+            "h": 101,
+            "l": 99,
+            "c": 100.5,
+            "v": 80000.0
+          }
+        ],
+        "todayBars": [
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 555,
+            "o": 100,
+            "h": 101,
+            "l": 99,
+            "c": 100.5,
+            "v": 350000.0
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 720,
+            "o": 100,
+            "h": 102,
+            "l": 100,
+            "c": 101.8,
+            "v": 160000.0
+          }
+        ],
+        "minutesIst": 720
+      },
+      "expected": {
+        "rvol": 2.0
+      }
+    },
+    {
+      "id": "case_14_wilder_adx_gap_safe",
+      "kind": "wilder_adx",
+      "input": {
+        "bars": [
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 555,
+            "o": 100.0,
+            "h": 102.0,
+            "l": 99.0,
+            "c": 101.0,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 560,
+            "o": 100.5,
+            "h": 102.5,
+            "l": 99.5,
+            "c": 101.5,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 565,
+            "o": 101.0,
+            "h": 103.0,
+            "l": 100.0,
+            "c": 102.0,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 570,
+            "o": 101.5,
+            "h": 103.5,
+            "l": 100.5,
+            "c": 102.5,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 575,
+            "o": 102.0,
+            "h": 104.0,
+            "l": 101.0,
+            "c": 103.0,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 580,
+            "o": 102.5,
+            "h": 104.5,
+            "l": 101.5,
+            "c": 103.5,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 585,
+            "o": 103.0,
+            "h": 105.0,
+            "l": 102.0,
+            "c": 104.0,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 590,
+            "o": 103.5,
+            "h": 105.5,
+            "l": 102.5,
+            "c": 104.5,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 595,
+            "o": 104.0,
+            "h": 106.0,
+            "l": 103.0,
+            "c": 105.0,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 600,
+            "o": 104.5,
+            "h": 106.5,
+            "l": 103.5,
+            "c": 105.5,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 605,
+            "o": 105.0,
+            "h": 107.0,
+            "l": 104.0,
+            "c": 106.0,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 610,
+            "o": 105.5,
+            "h": 107.5,
+            "l": 104.5,
+            "c": 106.5,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 615,
+            "o": 106.0,
+            "h": 108.0,
+            "l": 105.0,
+            "c": 107.0,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 620,
+            "o": 106.5,
+            "h": 108.5,
+            "l": 105.5,
+            "c": 107.5,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 625,
+            "o": 107.0,
+            "h": 109.0,
+            "l": 106.0,
+            "c": 108.0,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 630,
+            "o": 107.5,
+            "h": 109.5,
+            "l": 106.5,
+            "c": 108.5,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 635,
+            "o": 108.0,
+            "h": 110.0,
+            "l": 107.0,
+            "c": 109.0,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-11-30",
+            "minutesIst": 640,
+            "o": 108.5,
+            "h": 110.5,
+            "l": 107.5,
+            "c": 109.5,
+            "v": 50000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 555,
+            "o": 130.0,
+            "h": 132.0,
+            "l": 129.0,
+            "c": 131.0,
+            "v": 60000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 560,
+            "o": 130.7,
+            "h": 132.7,
+            "l": 129.7,
+            "c": 131.7,
+            "v": 60000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 565,
+            "o": 131.4,
+            "h": 133.4,
+            "l": 130.4,
+            "c": 132.4,
+            "v": 60000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 570,
+            "o": 132.1,
+            "h": 134.1,
+            "l": 131.1,
+            "c": 133.1,
+            "v": 60000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 575,
+            "o": 132.8,
+            "h": 134.8,
+            "l": 131.8,
+            "c": 133.8,
+            "v": 60000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 580,
+            "o": 133.5,
+            "h": 135.5,
+            "l": 132.5,
+            "c": 134.5,
+            "v": 60000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 585,
+            "o": 134.2,
+            "h": 136.2,
+            "l": 133.2,
+            "c": 135.2,
+            "v": 60000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 590,
+            "o": 134.9,
+            "h": 136.9,
+            "l": 133.9,
+            "c": 135.9,
+            "v": 60000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 595,
+            "o": 135.6,
+            "h": 137.6,
+            "l": 134.6,
+            "c": 136.6,
+            "v": 60000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 600,
+            "o": 136.3,
+            "h": 138.3,
+            "l": 135.3,
+            "c": 137.3,
+            "v": 60000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 605,
+            "o": 137.0,
+            "h": 139.0,
+            "l": 136.0,
+            "c": 138.0,
+            "v": 60000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 610,
+            "o": 137.7,
+            "h": 139.7,
+            "l": 136.7,
+            "c": 138.7,
+            "v": 60000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 615,
+            "o": 138.4,
+            "h": 140.4,
+            "l": 137.4,
+            "c": 139.4,
+            "v": 60000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 620,
+            "o": 139.1,
+            "h": 141.1,
+            "l": 138.1,
+            "c": 140.1,
+            "v": 60000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 625,
+            "o": 139.8,
+            "h": 141.8,
+            "l": 138.8,
+            "c": 140.8,
+            "v": 60000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 630,
+            "o": 140.5,
+            "h": 142.5,
+            "l": 139.5,
+            "c": 141.5,
+            "v": 60000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 635,
+            "o": 141.2,
+            "h": 143.2,
+            "l": 140.2,
+            "c": 142.2,
+            "v": 60000
+          },
+          {
+            "dateStr": "2026-12-01",
+            "minutesIst": 640,
+            "o": 141.9,
+            "h": 143.9,
+            "l": 140.9,
+            "c": 142.9,
+            "v": 60000
+          }
+        ],
+        "period": 14
+      },
+      "expected": {
+        "adx": 100.0
+      }
+    },
+    {
+      "id": "case_15_nse_band_wall",
+      "kind": "band_wall",
+      "input": {
+        "fnoDayPct": 9.6,
+        "cashDayPct": 12.0
+      },
+      "expected": {
+        "fnoNearWall": true,
+        "fnoBandPct": 10.0,
+        "cashNearWall": false,
+        "cashBandPct": 20.0
+      }
+    }
+  ]
+}

@@ -815,7 +815,61 @@ function runAll() {
   assert.strictEqual(catFail35.reason, "CATALYST_FAILURE_CUT_35M", "Playbook A failing -0.50R at 36m must trigger 35m failure cut");
   console.log("[PASS] Test 22: 20m Fast Failure Cut, 35m Catalyst Cut & green-safe 65m hold verified.");
 
-  console.log("\nALL 22 v24.0 APEX-PRIME SUITES PASSED (0 FAILURES).");
+  // TEST 23: Cross-Language Golden Parity Across 15 Fixtures (Python <-> GAS <= Rs 0.05)
+  const fs = require("fs");
+  const path = require("path");
+  const golden = JSON.parse(fs.readFileSync(path.join(__dirname, "golden_parity_fixtures.json"), "utf8"));
+  assert.strictEqual(golden.count, 15, "Must load all 15 golden parity fixtures");
+  for (const fx of golden.fixtures) {
+    const inp = fx.input, exp = fx.expected;
+    if (fx.kind === "friction_and_slippage") {
+      const f = engine.calculateZerodhaMisFriction_(inp.direction, inp.qty, inp.entryPx, inp.exitPx, false, 1);
+      assert(Math.abs(f.total - exp.statutory) <= 0.05, fx.id + " statutory mismatch: " + f.total + " vs " + exp.statutory);
+      assert(Math.abs(f.brokerage - exp.brokerage) <= 0.05, fx.id + " brokerage mismatch");
+      assert(Math.abs(f.stt - exp.stt) <= 0.05, fx.id + " stt mismatch");
+      assert(Math.abs(f.txnCharges - exp.txnCharges) <= 0.05, fx.id + " txn mismatch");
+      const sIn = engine.computeDynamicExecCostPct_({ advInr: inp.advInr }, inp.qty * inp.entryPx, inp.direction === "LONG" ? "BUY" : "SELL", { hhmm: inp.hhmm });
+      const sOut = engine.computeDynamicExecCostPct_({ advInr: inp.advInr }, inp.qty * inp.exitPx, inp.direction === "LONG" ? "SELL" : "BUY", { hhmm: inp.hhmm });
+      assert(Math.abs(sIn - exp.slipInRate) <= 1e-6, fx.id + " slipIn mismatch: " + sIn + " vs " + exp.slipInRate);
+      assert(Math.abs(sOut - exp.slipOutRate) <= 1e-6, fx.id + " slipOut mismatch: " + sOut + " vs " + exp.slipOutRate);
+      const dynSlip = Number(((inp.qty * inp.entryPx * sIn) + (inp.qty * inp.exitPx * sOut)).toFixed(2));
+      assert(Math.abs(dynSlip - exp.dynSlipInr) <= 0.05, fx.id + " dynSlip mismatch: " + dynSlip + " vs " + exp.dynSlipInr);
+      const gross = (inp.direction === "LONG" ? (inp.exitPx - inp.entryPx) : (inp.entryPx - inp.exitPx)) * inp.qty;
+      const net = Number((gross - f.total - dynSlip).toFixed(2));
+      assert(Math.abs(net - exp.netPnlInr) <= 0.05, fx.id + " netPnl mismatch: " + net + " vs " + exp.netPnlInr);
+    } else if (fx.kind === "sizing") {
+      const sz = engine.sizeVolatilityParityEven_(inp.entryPx, inp.slDist, inp.riskBudgetInr, inp.maxLeverage, inp.equity, inp.wideThesis, inp.remAtrPct, false, inp.direction, { advInr: inp.advInr || 5e8 }, inp.wideThesis ? "PB_A_CATALYST" : "PB_B_TECH");
+      assert.strictEqual(Boolean(sz.ok), exp.ok, fx.id + " ok mismatch");
+      if (exp.ok) {
+        assert.strictEqual(sz.qty, exp.qty, fx.id + " qty mismatch");
+        assert(Math.abs(sz.exposure - exp.notional) <= 0.05, fx.id + " notional mismatch");
+        assert(Math.abs(sz.t1Price - exp.t1Px) <= 0.05, fx.id + " T1 mismatch");
+      }
+    } else if (fx.kind === "calendar") {
+      const t = engine.getSessionTimings_(inp.dateStr);
+      assert.strictEqual(t.eodMlimit, exp.eodMlimit, fx.id + " eodMlimit mismatch");
+      assert.strictEqual(t.eodAudit, exp.eodAudit, fx.id + " eodAudit mismatch");
+      assert.strictEqual(engine.isNseExpiryDay_(inp.dateStr), exp.expiryType, fx.id + " expiryType mismatch");
+      const euM = engine.getEuOpenIstMinutes_(new Date(inp.dateStr + "T08:00:00Z"));
+      assert.strictEqual(euM, exp.euOpenMin, fx.id + " euOpenMin mismatch");
+    } else if (fx.kind === "tod_rvol") {
+      const rv = engine.computeTimeOfDayRvol_(inp.todayBars, inp.prevBars, inp.minutesIst);
+      assert(Math.abs(rv - exp.rvol) <= 0.02, fx.id + " ToD RVOL mismatch: " + rv + " vs " + exp.rvol);
+    } else if (fx.kind === "wilder_adx") {
+      const adx = engine.computeWilderAdx5m_(inp.bars, inp.period);
+      assert(Math.abs(adx - exp.adx) <= 0.05, fx.id + " ADX mismatch: " + adx + " vs " + exp.adx);
+    } else if (fx.kind === "band_wall") {
+      const bf = engine.detectNseBandWall_(inp.fnoDayPct, true, false);
+      const bc = engine.detectNseBandWall_(inp.cashDayPct, false, false);
+      assert.strictEqual(bf.nearWall, exp.fnoNearWall);
+      assert.strictEqual(bf.bandPct, exp.fnoBandPct);
+      assert.strictEqual(bc.nearWall, exp.cashNearWall);
+      assert.strictEqual(bc.bandPct, exp.cashBandPct);
+    }
+  }
+  console.log("[PASS] Test 23: Cross-language Golden Parity across all 15 Python<->GAS fixtures (<= Rs 0.05) verified.");
+
+  console.log("\nALL 23 v24.0 APEX-PRIME SUITES PASSED (0 FAILURES).");
 }
 
 runAll();

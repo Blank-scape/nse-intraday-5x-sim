@@ -273,7 +273,13 @@ def run_simulation(cache, q_cutoff=70.0, expiry_rvol_min=2.2, max_trades_day=3, 
 
             consec_losses_day = 0
             for t in reversed(day_trades):
-                if t["net_pnl"] < 0:
+                if t.get("sl_dist", 0) > 0 and t.get("qty", 0) > 0:
+                    realized_r = t["net_pnl"] / max(1.0, t["sl_dist"] * t["qty"])
+                    if realized_r <= -0.35:
+                        consec_losses_day += 1
+                    else:
+                        break
+                elif t["net_pnl"] < 0:
                     consec_losses_day += 1
                 else:
                     break
@@ -292,13 +298,13 @@ def run_simulation(cache, q_cutoff=70.0, expiry_rvol_min=2.2, max_trades_day=3, 
             if len(active_positions) >= max_slots_now:
                 continue
 
-            # Scan universe at `clock`
+            # Scan universe at `clock` (enforcing T-1 causality & contract max 1 open slot per NSE Sector)
             bar_candidates = []
-            open_industries_now = {p["industry"] for p in active_positions}
+            open_sectors_now = {p["sector"] for p in active_positions}
             for sym, (sector, industry, mcap_cr) in UNIVERSE.items():
                 if any(p["symbol"] == sym for p in active_positions):
                     continue
-                if industry in open_industries_now:
+                if sector in open_sectors_now:
                     continue
                 if used_symbol_trades_today[sym] >= 1:
                     continue
@@ -350,7 +356,7 @@ def run_simulation(cache, q_cutoff=70.0, expiry_rvol_min=2.2, max_trades_day=3, 
                 if not cand:
                     continue
 
-                gross_risk = gate["gross_risk"] * throttle["risk_mult"] * cand["macro_mult"]
+                gross_risk = max(650.0, min(1100.0, gate["gross_risk"] * throttle["risk_mult"] * cand["macro_mult"]))
                 sized = size_vol_parity_v21(
                     cand["entry_ref"], cand["sl_px"], gross_risk,
                     max_leverage=throttle["max_leverage"], equity=equity,
@@ -393,7 +399,7 @@ def run_simulation(cache, q_cutoff=70.0, expiry_rvol_min=2.2, max_trades_day=3, 
             day_trades.append(sim)
 
             exit_min = clock + sim["bars_held"] * 5
-            active_positions.append({"symbol": chosen["full_sym"], "industry": chosen["industry"], "exit_min": exit_min})
+            active_positions.append({"symbol": chosen["full_sym"], "sector": chosen["sector"], "industry": chosen["industry"], "exit_min": exit_min})
             used_symbol_trades_today[chosen["full_sym"]] += 1
 
             equity += sim["net_pnl"]

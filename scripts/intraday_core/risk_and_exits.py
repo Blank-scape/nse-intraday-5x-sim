@@ -8,6 +8,7 @@ from typing import Dict, List, Any
 import math
 from .zerodha_friction import ZerodhaMisFriction
 from .microstructure import detect_nse_band_wall
+from .execution_model import estimate_adv_tiered_exec_cost
 
 
 def anti_ruin_throttle(equity: float, rolling_pf: float = 1.2, peak_equity: float = 100000.0) -> Dict[str, Any]:
@@ -55,6 +56,8 @@ def size_vol_parity_v21(
     direction: str = "LONG",
     rem_atr_pct: float = 2.5,
     is_mean_rev: bool = False,
+    adv_inr: float = 5e8,
+    hhmm: int = 1000,
 ) -> Dict[str, Any]:
     """
     Even integer Volatility-Parity sizing with INR 150-15,000 range, MIN_EVEN_QTY=4,
@@ -92,18 +95,23 @@ def size_vol_parity_v21(
     t1_px = round(entry_px + t1_dist, 2) if direction == "LONG" else round(entry_px - t1_dist, 2)
     t2_px = round(entry_px + 3.0 * sl_dist, 2) if direction == "LONG" else round(entry_px - 3.0 * sl_dist, 2)
 
-    fric_t1 = ZerodhaMisFriction.calculate(
+    fric_stat = ZerodhaMisFriction.calculate(
         direction=direction,
         qty=qty,
         entry_price=entry_px,
         exit_price=t1_px,
-        include_slippage=True,
+        include_slippage=False,
         exit_legs=1,
     )
-    fric_pct_risk = fric_t1.total / max(1.0, actual_risk_1r)
+    side_in = "BUY" if direction == "LONG" else "SELL"
+    side_out = "SELL" if direction == "LONG" else "BUY"
+    slip_in = estimate_adv_tiered_exec_cost(entry_px, qty, adv_inr=adv_inr, side=side_in, hhmm=hhmm)["total_inr"]
+    slip_out = estimate_adv_tiered_exec_cost(t1_px, qty, adv_inr=adv_inr, side=side_out, hhmm=hhmm)["total_inr"]
+    fric_total = round(fric_stat.total + slip_in + slip_out, 2)
+    fric_pct_risk = fric_total / max(1.0, actual_risk_1r)
     gross_t1 = qty * t1_dist
-    one_r_multiple = actual_risk_1r / max(1.0, fric_t1.total)
-    reward_multiple = gross_t1 / max(1.0, fric_t1.total)
+    one_r_multiple = actual_risk_1r / max(1.0, fric_total)
+    reward_multiple = gross_t1 / max(1.0, fric_total)
 
     if fric_pct_risk > 0.20 or one_r_multiple < 5.0:
         return {"ok": False, "reason": f"FRICTION_1R_LT_5X({one_r_multiple:.2f}x)"}
@@ -125,7 +133,7 @@ def size_vol_parity_v21(
         "notional": notional,
         "margin": margin,
         "risk_1r": round(actual_risk_1r, 2),
-        "est_friction": fric_t1.total,
+        "est_friction": fric_total,
         "fric_pct_of_1r": round(fric_pct_risk * 100.0, 2),
         "reward_to_friction": round(reward_multiple, 2),
     }
