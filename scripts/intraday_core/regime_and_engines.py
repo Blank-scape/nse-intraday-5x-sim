@@ -522,10 +522,9 @@ def evaluate_v21_engines(
                 return
 
         sl_dist = abs(price - sl_raw)
-        # Empirical ATR-proportional SL: 0.48 * DailyATR (clamped [0.90%, 1.80%]) slashes opening noise & friction
-        atr_sl_floor = max(0.0090, min(0.0155, 0.48 * prim["daily_atr_pct"] / 100.0)) * price
+        atr_sl_floor = max(0.0085, min(0.0155, 0.45 * prim["daily_atr_pct"] / 100.0)) * price
         sl_dist = max(sl_dist, atr_sl_floor)
-        max_sl_pct = 0.025 if wide_thesis else 0.0185
+        max_sl_pct = 0.0220 if wide_thesis else 0.0185
         if sl_dist > price * max_sl_pct:
             return
         sl_px = round(price - sl_dist, 2) if direction == "LONG" else round(price + sl_dist, 2)
@@ -677,27 +676,34 @@ def evaluate_v21_engines(
                 sl_wide = max(last["h"], prim["day_hi"]) + 0.30 * atr5m
                 try_add("SHORT", "E1_OVERGAP_EXHAUSTION", sl_wide, wide_thesis=True, bonus=0, is_mean_rev=True)
 
-        # C. Calibrated C5 Post-Open Drive (09:40 - 10:30, minutes >= 580)
+        # C. Contract-Synced v24.0 Post-Open Drive (09:40 - 10:30, CLV >= 0.35, wick <= 0.30, ext <= 1.25, openMove <= 0.55*ATR)
         if minutes >= 580 and prim["rvol_tod"] >= 1.65:
-            if qual_long and n_chg >= 0.18 and price > prim["or15_h"] and price > prim["vwap"] and prim["clv_last"] >= 0.05 and prim["ext_atr"] <= 1.85:
-                sl_atr = price - max(0.0090, min(0.018, 0.48 * prim["daily_atr_pct"] / 100.0)) * price
-                try_add("LONG", "E1_ORB_DRIVE", sl_atr, wide_thesis=False)
-            if qual_short and n_chg <= -0.18 and price < prim["or15_l"] and price < prim["vwap"] and prim["clv_last"] <= -0.05 and prim["ext_atr"] >= -1.85:
-                sl_atr = price + max(0.0090, min(0.018, 0.48 * prim["daily_atr_pct"] / 100.0)) * price
-                try_add("SHORT", "E1_ORB_DRIVE", sl_atr, wide_thesis=False)
+            open_move_atr = (abs(price - prim["day_open"]) / max(1e-6, price * prim["daily_atr_pct"] / 100.0))
+            if open_move_atr <= 0.55:
+                if qual_long and n_chg >= 0.15 and price > prim["or15_h"] and price > prim["vwap"] and prim["clv_last"] >= 0.35 and prim["upper_wick_pct"] <= 0.30 and prim["ext_atr"] <= 1.25:
+                    struct_sl_l = min(prim["or15_l"], last["l"]) - 0.25 * atr5m
+                    d_l = max(0.0085 * price, min(0.0185 * price, price - struct_sl_l))
+                    try_add("LONG", "E1_ORB_DRIVE", price - d_l, wide_thesis=False)
+                if qual_short and n_chg <= -0.15 and price < prim["or15_l"] and price < prim["vwap"] and prim["clv_last"] <= -0.35 and prim["lower_wick_pct"] <= 0.30 and prim["ext_atr"] >= -1.25:
+                    struct_sl_s = max(prim["or15_h"], last["h"]) + 0.25 * atr5m
+                    d_s = max(0.0085 * price, min(0.0185 * price, struct_sl_s - price))
+                    try_add("SHORT", "E1_ORB_DRIVE", price + d_s, wide_thesis=False)
 
     # =========================================================================
     # ENGINE 2: E2_VWAP_RELOAD_SYMPATHY (10:15 - 13:35 IST, minutes 615..815)
     # =========================================================================
     if 615 <= minutes <= 815:
-        if prim["wilder_adx"] >= 21.0 and prim["rvol_tod"] >= 1.35:
-            if qual_long and n_chg >= 0.35 and prim["day_pct"] >= 1.2 and -0.40 <= prim["ext_atr"] <= 0.45:
-                if prim["clv_last"] >= 0.25 and last["c"] > last["o"]:
-                    sl_atr = price - max(0.0090, min(0.018, 0.48 * prim["daily_atr_pct"] / 100.0)) * price
+        is_lull = 705 <= minutes < 780
+        e2_adx = 23.0 if is_lull else 21.0
+        e2_rvol = 1.65 if is_lull else 1.45
+        if prim["wilder_adx"] >= e2_adx and prim["rvol_tod"] >= e2_rvol:
+            if qual_long and n_chg >= 0.15 and prim["day_pct"] >= 1.10 and -0.45 <= prim["ext_atr"] <= 0.45:
+                if prim["clv_last"] >= 0.35 and last["c"] > last["o"]:
+                    sl_atr = price - max(0.0085, min(0.0185, 0.45 * prim["daily_atr_pct"] / 100.0)) * price
                     try_add("LONG", "E2_VWAP_RELOAD", sl_atr, wide_thesis=False)
-            if qual_short and n_chg <= -0.22 and prim["day_pct"] <= -1.1 and -0.55 <= prim["ext_atr"] <= 0.45:
-                if last["c"] < last["o"]:
-                    sl_atr = price + max(0.0090, min(0.018, 0.48 * prim["daily_atr_pct"] / 100.0)) * price
+            if qual_short and n_chg <= -0.15 and prim["day_pct"] <= -1.10 and -0.45 <= prim["ext_atr"] <= 0.45:
+                if prim["clv_last"] <= -0.35 and last["c"] < last["o"]:
+                    sl_atr = price + max(0.0085, min(0.0185, 0.45 * prim["daily_atr_pct"] / 100.0)) * price
                     try_add("SHORT", "E2_VWAP_RELOAD", sl_atr, wide_thesis=False)
 
     # =========================================================================
@@ -709,12 +715,12 @@ def evaluate_v21_engines(
         tight_midday = prim["midday_range"] > 0 and prim["midday_range"] <= coil_ratio * prim["morning_range"]
         r30 = prim.get("r1_first30_pct", 0.0)
         steady_trend = use_e3_steady and regime == "TREND_FULL" and prim["wilder_adx"] >= 22.0 and abs(r30) >= 0.45
-        if (tight_midday or steady_trend) and prim["rvol_tod"] >= 1.65 and prim["wilder_adx"] >= 20.0:
-            if qual_long and n_chg >= 0.25 and price > max(prim["midday_h"], prim["vwap"]) and prim["clv_last"] >= 0.20 and prim["ext_atr"] <= 1.85:
-                sl_atr = price - max(0.0090, min(0.018, 0.48 * prim["daily_atr_pct"] / 100.0)) * price
+        if (tight_midday or steady_trend) and prim["rvol_tod"] >= 1.55 and prim["wilder_adx"] >= 20.0:
+            if qual_long and n_chg >= 0.15 and price > max(prim["midday_h"], prim["vwap"]) and prim["clv_last"] >= 0.35 and prim["ext_atr"] <= 1.35:
+                sl_atr = price - max(0.0085, min(0.0185, 0.45 * prim["daily_atr_pct"] / 100.0)) * price
                 try_add("LONG", "E3_PM_MOMENTUM", sl_atr, wide_thesis=False, bonus=(9 if r30 >= 0.60 else 4))
-            if qual_short and n_chg <= -0.25 and price < min(prim["midday_l"], prim["vwap"]) and prim["clv_last"] <= -0.20 and prim["ext_atr"] >= -1.85:
-                sl_atr = price + max(0.0090, min(0.018, 0.48 * prim["daily_atr_pct"] / 100.0)) * price
+            if qual_short and n_chg <= -0.15 and price < min(prim["midday_l"], prim["vwap"]) and prim["clv_last"] <= -0.35 and prim["ext_atr"] >= -1.35:
+                sl_atr = price + max(0.0085, min(0.0185, 0.45 * prim["daily_atr_pct"] / 100.0)) * price
                 try_add("SHORT", "E3_PM_MOMENTUM", sl_atr, wide_thesis=False, bonus=(9 if r30 <= -0.60 else 4))
 
     if not candidates:

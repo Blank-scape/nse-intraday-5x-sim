@@ -65,15 +65,15 @@ def size_vol_parity_v21(
 
     sl_dist = abs(entry_px - sl_px)
     sl_pct = (sl_dist / entry_px) * 100.0
-    max_sl_pct = 2.50 if wide_thesis else 1.85
-    if sl_pct < 0.80 or sl_pct > max_sl_pct:
+    max_sl_pct = 2.20 if wide_thesis else 1.85
+    if sl_pct < 0.85 or sl_pct > max_sl_pct:
         return {"ok": False, "reason": f"SL_PCT_OUT_OF_RANGE({sl_pct:.2f}%)"}
 
     raw_qty = gross_risk_inr / sl_dist
     qty = int(math.floor(raw_qty / 2.0)) * 2
 
-    # Max notional per single ticket = 33% of max buying power (guarantees 3 concurrent 5x slots <= equity)
-    max_notional = equity * max_leverage * 0.33
+    # Max notional per single ticket: min(33% BP, Rs 1,25,000 hard cap); notional_min_inr = 0 (no 55k trap)
+    max_notional = min(equity * max_leverage * 0.33, 125000.0)
     if qty * entry_px > max_notional:
         qty = int(math.floor((max_notional / entry_px) / 2.0)) * 2
 
@@ -82,12 +82,12 @@ def size_vol_parity_v21(
 
     actual_risk_1r = qty * sl_dist
 
-    # Dynamic T1: +1.85R capped by remaining Daily ATR room (calibrated from 45d scan: 1.8-2.0R optimal)
+    # Dynamic T1: +1.85R capped by remaining Daily ATR room (min 1.35R post-cap)
     t1_dist = 1.85 * sl_dist
     if not is_mean_rev and rem_atr_pct > 0:
         atr_cap_dist = entry_px * (rem_atr_pct / 100.0)
         if atr_cap_dist < t1_dist:
-            t1_dist = max(1.25 * sl_dist, atr_cap_dist)
+            t1_dist = max(1.35 * sl_dist, atr_cap_dist)
 
     t1_px = round(entry_px + t1_dist, 2) if direction == "LONG" else round(entry_px - t1_dist, 2)
     t2_px = round(entry_px + 3.0 * sl_dist, 2) if direction == "LONG" else round(entry_px - 3.0 * sl_dist, 2)
@@ -102,12 +102,13 @@ def size_vol_parity_v21(
     )
     fric_pct_risk = fric_t1.total / max(1.0, actual_risk_1r)
     gross_t1 = qty * t1_dist
+    one_r_multiple = actual_risk_1r / max(1.0, fric_t1.total)
     reward_multiple = gross_t1 / max(1.0, fric_t1.total)
 
-    if fric_pct_risk > 0.20:
-        return {"ok": False, "reason": f"FRICTION_PCT_GT_20({fric_pct_risk*100:.1f}%)"}
-    if reward_multiple < 4.5:
-        return {"ok": False, "reason": f"REWARD_LT_4.5X({reward_multiple:.2f}x)"}
+    if fric_pct_risk > 0.20 or one_r_multiple < 5.0:
+        return {"ok": False, "reason": f"FRICTION_1R_LT_5X({one_r_multiple:.2f}x)"}
+    if reward_multiple < 8.0:
+        return {"ok": False, "reason": f"REWARD_LT_8X({reward_multiple:.2f}x)"}
 
     notional = round(qty * entry_px, 2)
     margin = round(notional / max(1.0, max_leverage), 2)

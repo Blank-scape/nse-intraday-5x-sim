@@ -65,44 +65,48 @@ const LEGACY_BLOAT_TABS = Object.freeze([
 const GUARDRAILS = Object.freeze({
   STARTING_CAPITAL: 100000,
   LEVERAGE_MAX: 5,
-  MAX_SINGLE_NOTIONAL_FRAC: 0.33,
-  RISK_PCT_TREND: 0.0105,
-  RISK_PCT_SELECTIVE: 0.0090,
-  RISK_PCT_COOLDOWN: 0.0060,
-  RISK_FLOOR_INR: 500,
-  MAX_DAILY_LOSS_PCT: 0.025,
-  DAILY_MAX_LOSS_FLOOR_INR: 1500,
-  MAX_TRADES_PER_DAY: 3,
-  MAX_TRADES_PER_MONTH: 45,
+  MAX_SINGLE_NOTIONAL_FRAC: STRATEGY_CONTRACT.sizing.max_single_notional_bp_frac,
+  MAX_NOTIONAL_INR: STRATEGY_CONTRACT.sizing.notional_max_inr,
+  RISK_PCT_BASE: STRATEGY_CONTRACT.sizing.base_risk_pct_equity,
+  RISK_PCT_TREND: STRATEGY_CONTRACT.sizing.base_risk_pct_equity,
+  RISK_PCT_SELECTIVE: STRATEGY_CONTRACT.sizing.base_risk_pct_equity * STRATEGY_CONTRACT.regime_and_risk.regime_multipliers.SELECTIVE_ROTATION.risk_mult,
+  RISK_PCT_COOLDOWN: STRATEGY_CONTRACT.sizing.base_risk_pct_equity * 0.60,
+  RISK_FLOOR_INR: STRATEGY_CONTRACT.sizing.risk_inr_floor,
+  RISK_CAP_INR: STRATEGY_CONTRACT.sizing.risk_inr_cap,
+  MAX_DAILY_LOSS_PCT: STRATEGY_CONTRACT.regime_and_risk.daily_max_loss_pct,
+  DAILY_MAX_LOSS_FLOOR_INR: STRATEGY_CONTRACT.regime_and_risk.daily_max_loss_floor_inr,
+  MAX_TRADES_PER_DAY: STRATEGY_CONTRACT.regime_and_risk.max_trades_per_day,
+  MAX_TRADES_PER_MONTH: STRATEGY_CONTRACT.regime_and_risk.max_trades_per_month,
   SL_MIN_PCT: STRATEGY_CONTRACT.sizing.sl_min_pct,
   SL_MAX_PCT: STRATEGY_CONTRACT.sizing.sl_max_pct_tech,
-  SL_PLAYBOOK_A_MAX_PCT: 0.0200,
-  SL_WIDE_THESIS_MAX_PCT: 0.0250,
-  SL_DAILY_ATR_MULT: 0.48,
-  MIN_EVEN_QTY: 4,
-  PRICE_MIN: 150,
-  PRICE_MAX: 15000,
-  MIN_MCAP_LONG_CR: 5000,
-  MIN_MCAP_SHORT_CR: 10000,
-  MIN_TURNOVER_CR: 50,
-  DAILY_ATR_MIN_PCT: 1.4,
-  DAILY_ATR_MAX_PCT: 7.5,
-  Q_SCORE_CUTOFF: 70.0,
-  Q_SCORE_CUTOFF_TECH: 63.0,
-  Q_SCORE_HIGH_TIER: 72.0,
-  EXPIRY_MIDDAY_RVOL_MIN: 2.2,
+  SL_PLAYBOOK_A_MAX_PCT: STRATEGY_CONTRACT.sizing.sl_max_pct_catalyst,
+  SL_WIDE_THESIS_MAX_PCT: STRATEGY_CONTRACT.sizing.sl_max_pct_catalyst,
+  SL_DAILY_ATR_MULT: STRATEGY_CONTRACT.sizing.sl_daily_atr_mult,
+  MIN_EVEN_QTY: STRATEGY_CONTRACT.sizing.min_even_qty,
+  PRICE_MIN: STRATEGY_CONTRACT.sizing.price_min_inr,
+  PRICE_MAX: STRATEGY_CONTRACT.sizing.price_max_inr,
+  MIN_MCAP_LONG_CR: STRATEGY_CONTRACT.signals_and_playbooks.min_mcap_long_cr,
+  MIN_MCAP_SHORT_CR: STRATEGY_CONTRACT.signals_and_playbooks.min_mcap_short_cr,
+  MIN_TURNOVER_CR: STRATEGY_CONTRACT.signals_and_playbooks.min_adv_cr,
+  DAILY_ATR_MIN_PCT: STRATEGY_CONTRACT.signals_and_playbooks.daily_atr_min_pct,
+  DAILY_ATR_MAX_PCT: STRATEGY_CONTRACT.signals_and_playbooks.daily_atr_max_pct,
+  Q_SCORE_CUTOFF: STRATEGY_CONTRACT.signals_and_playbooks.q_score_cutoff_catalyst,
+  Q_SCORE_CUTOFF_TECH: STRATEGY_CONTRACT.signals_and_playbooks.q_score_cutoff_tech,
+  Q_SCORE_HIGH_TIER: STRATEGY_CONTRACT.signals_and_playbooks.q_score_cutoff_tech,
+  EXPIRY_MIDDAY_RVOL_MIN: STRATEGY_CONTRACT.signals_and_playbooks.expiry_midday_rvol_min,
   SLIPPAGE_ABORT_PCT: 0.0035,
-  FEE_TO_REWARD_FLOOR: 4.5,
-  MAX_FRIC_TO_RISK_PCT: 0.20,
+  MIN_1R_TO_FRIC_MULT: STRATEGY_CONTRACT.sizing.min_1r_to_friction_multiple,
+  FEE_TO_REWARD_FLOOR: STRATEGY_CONTRACT.sizing.min_t1_to_friction_multiple,
+  MAX_FRIC_TO_RISK_PCT: STRATEGY_CONTRACT.sizing.max_friction_to_1r_pct,
   STEP1_LOCK_TRIGGER_R: STRATEGY_CONTRACT.exits.step1_lock_trigger_r,
   STEP1_LOCK_SL_R: STRATEGY_CONTRACT.exits.step1_lock_sl_r,
-  RISK_BE_TRIGGER_R: 1.35,
+  RISK_BE_TRIGGER_R: STRATEGY_CONTRACT.exits.true_net_be_trigger_r,
   T1_TARGET_R: STRATEGY_CONTRACT.sizing.t1_target_r,
   T1_LOCK_SL_R: STRATEGY_CONTRACT.exits.t1_lock_sl_r,
   T1_CHANDELIER_ATR_MULT: STRATEGY_CONTRACT.exits.t1_chandelier_atr_mult,
-  T1_ROOM_MULT: 1.25,
-  MFE_TIME_STOP_MINS: 65,
-  MFE_TIME_STOP_MIN_R: 0.50,
+  T1_ROOM_MULT: STRATEGY_CONTRACT.sizing.t1_room_atr_mult,
+  MFE_TIME_STOP_MINS: STRATEGY_CONTRACT.exits.stagnation_tech.min_hold_mins,
+  MFE_TIME_STOP_MIN_R: STRATEGY_CONTRACT.exits.stagnation_tech.max_peak_r,
   CONSECUTIVE_LOSS_MIN_R: STRATEGY_CONTRACT.regime_and_risk.consecutive_loss_min_r,
   PROFIT_FLOOR_ENABLED: STRATEGY_CONTRACT.regime_and_risk.profit_floor_enabled,
   PROFIT_FLOOR_TRIGGER_R: STRATEGY_CONTRACT.regime_and_risk.profit_floor_trigger_r,
@@ -1692,11 +1696,11 @@ function evaluatePredictabilityShield_(clock, niftyBars5m, midcapBars5m, vixQuot
   let coreSlots = 0, grossRisk = 0;
   if (regime === "TREND_FULL") {
     coreSlots = 2;
-    grossRisk = Math.max(GUARDRAILS.RISK_FLOOR_INR, Math.round(eqBase * GUARDRAILS.RISK_PCT_TREND * eventRiskMult));
+    grossRisk = Math.max(GUARDRAILS.RISK_FLOOR_INR, Math.min(GUARDRAILS.RISK_CAP_INR, Math.round(eqBase * GUARDRAILS.RISK_PCT_BASE * eventRiskMult)));
   } else if (regime === "SELECTIVE_ROTATION") {
     coreSlots = 2;
     const pctSel = inCooldown ? GUARDRAILS.RISK_PCT_COOLDOWN : GUARDRAILS.RISK_PCT_SELECTIVE;
-    grossRisk = Math.max(GUARDRAILS.RISK_FLOOR_INR, Math.round(eqBase * pctSel * eventRiskMult));
+    grossRisk = Math.max(GUARDRAILS.RISK_FLOOR_INR, Math.min(GUARDRAILS.RISK_CAP_INR, Math.round(eqBase * pctSel * eventRiskMult)));
   }
 
   return {
@@ -1749,15 +1753,13 @@ function computeWilderAdx5m_(bars, period) {
   const trs = [], pdms = [], mdms = [];
   for (let i = 1; i < bars.length; i++) {
     const cur = bars[i], prev = bars[i - 1];
-    if (cur.dateStr && prev.dateStr && cur.dateStr !== prev.dateStr) {
-      pdms.push(0); mdms.push(0); trs.push(Math.max(cur.h - cur.l, 1e-6));
-      continue;
-    }
+    if (cur.dateStr && prev.dateStr && cur.dateStr !== prev.dateStr) continue;
     const up = cur.h - prev.h, dn = prev.l - cur.l;
     pdms.push((up > dn && up > 0) ? up : 0);
     mdms.push((dn > up && dn > 0) ? dn : 0);
     trs.push(Math.max(cur.h - cur.l, Math.abs(cur.h - prev.c), Math.abs(cur.l - prev.c)));
   }
+  if (trs.length < (p + 2)) return 20;
   let smTr = 0, smP = 0, smM = 0;
   for (let i = 0; i < p; i++) { smTr += trs[i]; smP += pdms[i]; smM += mdms[i]; }
   const dxList = [];
@@ -1778,15 +1780,13 @@ function computeWilderAdx5m_(bars, period) {
 
 function computeTimeOfDayRvol_(todayBars, prevBars, minutesIst) {
   if (!todayBars || todayBars.length === 0) return 1.0;
+  const winMin = STRATEGY_CONTRACT.signals_and_playbooks.tod_rvol_window_mins || 10;
   const lastV = Math.max(0, Number(todayBars[todayBars.length - 1].v || 0));
-  let ref = [];
-  if (minutesIst < 615) {
-    ref = prevBars.filter(function (b) { return b.minutesIst >= 555 && b.minutesIst <= 615 && Math.abs(b.minutesIst - minutesIst) <= 15 && b.v > 0; }).map(function (b) { return b.v; });
-    if (ref.length === 0) ref = prevBars.filter(function (b) { return b.minutesIst >= 555 && b.minutesIst <= 615 && b.v > 0; }).map(function (b) { return b.v; });
-  } else {
-    ref = todayBars.slice(3, -1).filter(function (b) { return b.v > 0; }).map(function (b) { return b.v; });
-    if (ref.length < 5) ref = prevBars.filter(function (b) { return b.minutesIst >= 615 && b.minutesIst <= 870 && b.v > 0; }).map(function (b) { return b.v; });
-  }
+  const pb = prevBars || [];
+  let ref = pb.filter(function (b) { return Math.abs(Number(b.minutesIst) - minutesIst) <= winMin && b.v > 0; }).map(function (b) { return b.v; });
+  if (ref.length < 2) ref = pb.filter(function (b) { return Math.abs(Number(b.minutesIst) - minutesIst) <= (winMin * 2) && b.v > 0; }).map(function (b) { return b.v; });
+  if (ref.length < 2) ref = todayBars.slice(3, -1).filter(function (b) { return b.v > 0; }).map(function (b) { return b.v; });
+  if (ref.length === 0) ref = pb.filter(function (b) { return b.v > 0; }).map(function (b) { return b.v; });
   if (ref.length === 0) return 1.0;
   ref.sort(function (a, b) { return a - b; });
   return Number((lastV / Math.max(1, ref[Math.floor(ref.length / 2)])).toFixed(2));
@@ -1998,14 +1998,14 @@ function sizeVolatilityParityEven_(entryPrice, slDist, riskBudgetInr, maxLeverag
   if (slPct < (GUARDRAILS.SL_MIN_PCT - 1e-6) || slPct > (maxSl + 1e-6)) return { ok: false, reason: "SL_PCT" };
 
   let qty = Math.floor((riskBudgetInr / slDist) / 2) * 2;
-  const maxNotional = (equity || STARTING_CAPITAL_INR) * (maxLeverage || 5) * GUARDRAILS.MAX_SINGLE_NOTIONAL_FRAC;
+  const maxNotional = Math.min((equity || STARTING_CAPITAL_INR) * (maxLeverage || 5) * GUARDRAILS.MAX_SINGLE_NOTIONAL_FRAC, GUARDRAILS.MAX_NOTIONAL_INR);
   if ((qty * entryPrice) > maxNotional) qty = Math.floor((maxNotional / entryPrice) / 2) * 2;
   if (qty < GUARDRAILS.MIN_EVEN_QTY) return { ok: false, reason: "QTY_LT_4" };
 
   let t1Dist = GUARDRAILS.T1_TARGET_R * slDist;
   if (!isMeanRev && remAtrPct > 0) {
     const capDist = entryPrice * (remAtrPct / 100);
-    if (capDist < t1Dist) t1Dist = Math.max(1.25 * slDist, capDist);
+    if (capDist < t1Dist) t1Dist = Math.max(STRATEGY_CONTRACT.sizing.t1_min_r_after_atr_cap * slDist, capDist);
   }
   const dir = direction || "LONG";
   const t1Price = Number((dir === "LONG" ? (entryPrice + t1Dist) : (entryPrice - t1Dist)).toFixed(2));
@@ -2018,8 +2018,9 @@ function sizeVolatilityParityEven_(entryPrice, slDist, riskBudgetInr, maxLeverag
   const fricTotal = Number((fricStat.total + dynSlipInr).toFixed(2));
 
   const fricPct = fricTotal / Math.max(1, qty * slDist);
+  const oneRMult = (qty * slDist) / Math.max(1, fricTotal);
   const feeMult = (qty * t1Dist) / Math.max(1, fricTotal);
-  if (fricPct > GUARDRAILS.MAX_FRIC_TO_RISK_PCT || feeMult < GUARDRAILS.FEE_TO_REWARD_FLOOR) {
+  if (fricPct > GUARDRAILS.MAX_FRIC_TO_RISK_PCT || oneRMult < GUARDRAILS.MIN_1R_TO_FRIC_MULT || feeMult < GUARDRAILS.FEE_TO_REWARD_FLOOR) {
     return { ok: false, reason: "FRIC_HURDLE" };
   }
   const exp = Number((qty * entryPrice).toFixed(2));
@@ -2259,8 +2260,9 @@ function evaluatePlaybooksV23_(symbol, closedBars5m, prevCloseMeta, clock, macro
     if (info.sector === "ENERGY" && macroDec.brentPct >= 2.0 && (symbol === "ONGC" || symbol === "GAIL") && direction === "LONG") macroMult = 1.0;
 
     const equitySnap = Number((throttle ? throttle.equity : STARTING_CAPITAL_INR) || STARTING_CAPITAL_INR);
-    const defaultRisk = Math.max(GUARDRAILS.RISK_FLOOR_INR, Math.round(equitySnap * GUARDRAILS.RISK_PCT_SELECTIVE));
-    const effRisk = (gateState.grossRisk || defaultRisk) * (throttle ? throttle.riskMult : 1) * macroMult * euRiskScale * corrMult * basisRiskMult;
+    const defaultRisk = Math.round(equitySnap * GUARDRAILS.RISK_PCT_BASE);
+    const rawEffRisk = (gateState.grossRisk || defaultRisk) * (throttle ? throttle.riskMult : 1) * macroMult * euRiskScale * corrMult * basisRiskMult;
+    const effRisk = Math.max(GUARDRAILS.RISK_FLOOR_INR, Math.min(GUARDRAILS.RISK_CAP_INR, Math.round(rawEffRisk)));
     const sized = sizeVolatilityParityEven_(cmp, slDist, effRisk, throttle ? throttle.maxLeverage : 5, equitySnap, Boolean(wideThesis), remAtrPct, Boolean(isMeanRev), direction, qStock, playbookClass);
     if (!sized.ok) return;
 
@@ -2290,16 +2292,15 @@ function evaluatePlaybooksV23_(symbol, closedBars5m, prevCloseMeta, clock, macro
   }
 
   const nChg = gateState.niftyChgPct;
-  const secPosLead = secChgNow !== null && secChgNow >= 0.20;
-  const secNegLead = secChgNow !== null && secChgNow <= -0.20;
-  const counterTrendLongOk = nChg > -1.25 && (secPosLead || hiRsLeaderL);
-  const counterTrendShortOk = nChg < 1.25 && (secNegLead || hiRsLeaderS);
-  const niftyOkE1L = nChg >= 0.18 || (isTier1Bull && nChg > -1.00) || counterTrendLongOk;
-  const niftyOkE1S = nChg <= -0.18 || (isTier1Bear && nChg < 1.20) || counterTrendShortOk;
-  const niftyOkE2L = nChg >= 0.35 || (isTier1Bull && nChg > -1.00) || counterTrendLongOk;
-  const niftyOkE2S = nChg <= -0.22 || (isTier1Bear && nChg < 1.20) || counterTrendShortOk;
-  const niftyOkE3L = nChg >= 0.25 || (isTier1Bull && nChg > -1.00) || counterTrendLongOk;
-  const niftyOkE3S = nChg <= -0.25 || (isTier1Bear && nChg < 1.20) || counterTrendShortOk;
+  const sigCfg = STRATEGY_CONTRACT.signals_and_playbooks;
+  const secVwapL = isSatellite || isTier1Bull || !secObjNow || Boolean(secObjNow.aboveVwap) || Number(secObjNow.chgPct || 0) >= 0.15;
+  const secVwapS = isSatellite || isTier1Bear || !secObjNow || Boolean(secObjNow.belowVwap) || Number(secObjNow.chgPct || 0) <= -0.15;
+  const niftyOkE1L = (nChg >= sigCfg.nifty_min_chg_long_pct || (isTier1Bull && nChg > -1.00)) && secVwapL;
+  const niftyOkE1S = (nChg <= sigCfg.nifty_max_chg_short_pct || (isTier1Bear && nChg < 1.20)) && secVwapS;
+  const niftyOkE2L = (nChg >= sigCfg.nifty_min_chg_long_pct || (isTier1Bull && nChg > -1.00)) && secVwapL;
+  const niftyOkE2S = (nChg <= sigCfg.nifty_max_chg_short_pct || (isTier1Bear && nChg < 1.20)) && secVwapS;
+  const niftyOkE3L = (nChg >= sigCfg.nifty_min_chg_long_pct || (isTier1Bull && nChg > -1.00)) && secVwapL;
+  const niftyOkE3S = (nChg <= sigCfg.nifty_max_chg_short_pct || (isTier1Bear && nChg < 1.20)) && secVwapS;
 
   const slAtrL = Math.max(GUARDRAILS.SL_MIN_PCT, Math.min(isTier1Bull ? GUARDRAILS.SL_PLAYBOOK_A_MAX_PCT : GUARDRAILS.SL_MAX_PCT, (GUARDRAILS.SL_DAILY_ATR_MULT * ind.dailyAtrPct) / 100)) * cmp;
   const slAtrS = Math.max(GUARDRAILS.SL_MIN_PCT, Math.min(isTier1Bear ? GUARDRAILS.SL_PLAYBOOK_A_MAX_PCT : GUARDRAILS.SL_MAX_PCT, (GUARDRAILS.SL_DAILY_ATR_MULT * ind.dailyAtrPct) / 100)) * cmp;
@@ -2308,32 +2309,54 @@ function evaluatePlaybooksV23_(symbol, closedBars5m, prevCloseMeta, clock, macro
     if (isTier1Bull && secOkL && ind.gapZ >= -1.20 && ind.gapZ <= 1.05 && ind.rvol >= 1.45 && ind.last.c > ind.last.o && (ind.lowerWickPct >= 0.28 || ind.clvLast >= 0.25) && ind.last.l <= Math.max(ind.or15L * 1.002, ind.vwap + (0.35 * ind.atr5m))) {
       tryAdd("LONG", "E1_SCALPER_FLUSH_DIP", Math.min(ind.last.l, ind.prevClosed.l) - (0.40 * ind.atr5m), true, 5, true);
     }
-    if (ind.gapZ >= 1.65 && ind.rvol >= 1.80 && nChg <= 0.85 && !(isFno && ind.dayPct >= 9.4 && ind.dayPct <= 10.2) && ind.last.c < ind.last.o && (ind.upperWickPct >= 0.28 || ind.clvLast <= -0.25) && ind.last.c < (Math.max(ind.or15H, ind.dayHi) * 0.998)) {
+    if (ind.gapZ >= sigCfg.e1_overgap_exhaustion.min_gap_z && ind.rvol >= sigCfg.e1_overgap_exhaustion.min_rvol && nChg <= sigCfg.e1_overgap_exhaustion.max_nifty_chg_pct && !(isFno && ind.dayPct >= 9.4 && ind.dayPct <= 10.2) && ind.last.c < ind.last.o && (ind.upperWickPct >= sigCfg.e1_overgap_exhaustion.min_upper_wick_pct || ind.clvLast <= sigCfg.e1_overgap_exhaustion.max_clv) && ind.last.c < (Math.max(ind.or15H, ind.dayHi) * 0.998)) {
       tryAdd("SHORT", "E1_OVERGAP_EXHAUSTION", Math.max(ind.last.h, ind.dayHi) + (0.30 * ind.atr5m), true, 0, true);
     }
-    if (minNow >= 580 && ind.rvol >= 1.65 && !isGapExhausted) {
-      if (secOkL && niftyOkE1L && cmp > ind.or15H && cmp > ind.vwap && ind.clvLast >= 0.05 && ind.extAtr <= 1.85) tryAdd("LONG", "E1_ORB_DRIVE", cmp - slAtrL, false, 0, false);
-      if (secOkS && niftyOkE1S && cmp < ind.or15L && cmp < ind.vwap && ind.clvLast <= -0.05 && ind.extAtr >= -1.85) tryAdd("SHORT", "E1_ORB_DRIVE", cmp + slAtrS, false, 0, false);
+    const e1Cfg = sigCfg.e1_orb_drive;
+    const openMoveAtrFrac = Math.abs(cmp - ind.dayOpen) / Math.max(1e-6, cmp * (ind.dailyAtrPct / 100));
+    if (minNow >= e1Cfg.start_min_ist && ind.rvol >= e1Cfg.min_rvol && !isGapExhausted && openMoveAtrFrac <= e1Cfg.max_open_move_atr_frac) {
+      if (secOkL && niftyOkE1L && cmp > ind.or15H && cmp > ind.vwap && ind.clvLast >= e1Cfg.min_clv_dir && ind.upperWickPct <= e1Cfg.max_adverse_wick_pct && ind.extAtr <= e1Cfg.max_ext_vwap_atr) {
+        const structSlL = Math.min(ind.or15L, ind.last.l) - (0.25 * ind.atr5m);
+        const maxSlE1L = isTier1Bull ? GUARDRAILS.SL_PLAYBOOK_A_MAX_PCT : GUARDRAILS.SL_MAX_PCT;
+        const clampedDistL = Math.max(GUARDRAILS.SL_MIN_PCT * cmp, Math.min(maxSlE1L * cmp, cmp - structSlL));
+        tryAdd("LONG", "E1_ORB_DRIVE", cmp - clampedDistL, false, 0, false);
+      }
+      if (secOkS && niftyOkE1S && cmp < ind.or15L && cmp < ind.vwap && ind.clvLast <= -e1Cfg.min_clv_dir && ind.lowerWickPct <= e1Cfg.max_adverse_wick_pct && ind.extAtr >= -e1Cfg.max_ext_vwap_atr) {
+        const structSlS = Math.max(ind.or15H, ind.last.h) + (0.25 * ind.atr5m);
+        const maxSlE1S = isTier1Bear ? GUARDRAILS.SL_PLAYBOOK_A_MAX_PCT : GUARDRAILS.SL_MAX_PCT;
+        const clampedDistS = Math.max(GUARDRAILS.SL_MIN_PCT * cmp, Math.min(maxSlE1S * cmp, structSlS - cmp));
+        tryAdd("SHORT", "E1_ORB_DRIVE", cmp + clampedDistS, false, 0, false);
+      }
     }
   }
 
+  const e2Cfg = sigCfg.e2_vwap_reload;
   const isMiddayLull = minNow >= 705 && minNow < 780;
-  const e2MinAdx = (isMiddayLull && !isTier1Bull && !isTier1Bear) ? 23.0 : 21.0;
-  const e2MinRvol = (isMiddayLull && !isTier1Bull && !isTier1Bear) ? 1.55 : 1.35;
-  if (minNow >= 615 && minNow <= 815 && ind.adx5m >= e2MinAdx && ind.rvol >= e2MinRvol) {
+  const e2MinAdx = (isMiddayLull && !isTier1Bull && !isTier1Bear) ? e2Cfg.midday_lull_min_adx : e2Cfg.min_adx;
+  const e2MinRvol = (isMiddayLull && !isTier1Bull && !isTier1Bear) ? e2Cfg.midday_lull_min_rvol : e2Cfg.min_rvol;
+  if (minNow >= e2Cfg.start_min_ist && minNow <= e2Cfg.end_min_ist && ind.adx5m >= e2MinAdx && ind.rvol >= e2MinRvol) {
     const volBonus = pullbackVolContract ? 4 : 0;
-    if (secOkL && niftyOkE2L && ind.dayPct >= 1.2 && ind.extAtr >= -0.40 && ind.extAtr <= 0.45 && ind.clvLast >= 0.25 && ind.last.c > ind.last.o) tryAdd("LONG", "E2_VWAP_RELOAD", cmp - slAtrL, false, volBonus, false);
-    if (secOkS && niftyOkE2S && ind.dayPct <= -1.1 && ind.extAtr >= -0.55 && ind.extAtr <= 0.45 && ind.last.c < ind.last.o) tryAdd("SHORT", "E2_VWAP_RELOAD", cmp + slAtrS, false, volBonus, false);
+    if (secOkL && niftyOkE2L && ind.dayPct >= e2Cfg.min_day_chg_dir_pct && ind.extAtr >= e2Cfg.vwap_ext_min_atr && ind.extAtr <= e2Cfg.vwap_ext_max_atr && ind.clvLast >= e2Cfg.min_clv_dir && ind.last.c > ind.last.o) {
+      tryAdd("LONG", "E2_VWAP_RELOAD", cmp - slAtrL, false, volBonus, false);
+    }
+    if (secOkS && niftyOkE2S && ind.dayPct <= -e2Cfg.min_day_chg_dir_pct && ind.extAtr >= e2Cfg.vwap_ext_min_atr && ind.extAtr <= e2Cfg.vwap_ext_max_atr && ind.clvLast <= -e2Cfg.min_clv_dir && ind.last.c < ind.last.o) {
+      tryAdd("SHORT", "E2_VWAP_RELOAD", cmp + slAtrS, false, volBonus, false);
+    }
   }
 
+  const e3Cfg = sigCfg.e3_pm_momentum;
   const pmStart = Math.max(765, (macroDec.euOpenMin || 810) - 30);
-  const strongMorning = Math.abs(ind.r1First30Pct) >= 0.60;
+  const strongMorning = Math.abs(ind.r1First30Pct) >= e3Cfg.strong_morning_r1_pct;
   const coilRatio = strongMorning ? 0.85 : ((minNow >= 825 && expiryType && expiryType !== "NONE") ? 0.65 : 0.50);
   const isCoiled = ind.morningRange > 0 && ind.middayRange <= (coilRatio * ind.morningRange);
-  if (minNow >= pmStart && hhmm <= (timings.newEntryCutoff - 5) && ind.rvol >= 1.50 && ind.adx5m >= 20.0) {
+  if (minNow >= pmStart && hhmm <= (timings.newEntryCutoff - 5) && ind.rvol >= e3Cfg.min_rvol && ind.adx5m >= e3Cfg.min_adx) {
     const coilBonus = isCoiled ? 4 : 0;
-    if (secOkL && niftyOkE3L && cmp > Math.max(ind.middayH, ind.vwap) && ind.clvLast >= 0.20 && ind.extAtr <= 1.85) tryAdd("LONG", "E3_PM_MOMENTUM", cmp - slAtrL, false, (ind.r1First30Pct >= 0.60 ? 9 : 4) + coilBonus, false);
-    if (secOkS && niftyOkE3S && cmp < Math.min(ind.middayL, ind.vwap) && ind.clvLast <= -0.20 && ind.extAtr >= -1.85) tryAdd("SHORT", "E3_PM_MOMENTUM", cmp + slAtrS, false, (ind.r1First30Pct <= -0.60 ? 9 : 4) + coilBonus, false);
+    if (secOkL && niftyOkE3L && cmp > Math.max(ind.middayH, ind.vwap) && ind.clvLast >= e3Cfg.min_clv_dir && ind.extAtr <= e3Cfg.max_ext_vwap_atr) {
+      tryAdd("LONG", "E3_PM_MOMENTUM", cmp - slAtrL, false, (ind.r1First30Pct >= e3Cfg.strong_morning_r1_pct ? 9 : 4) + coilBonus, false);
+    }
+    if (secOkS && niftyOkE3S && cmp < Math.min(ind.middayL, ind.vwap) && ind.clvLast <= -e3Cfg.min_clv_dir && ind.extAtr >= -e3Cfg.max_ext_vwap_atr) {
+      tryAdd("SHORT", "E3_PM_MOMENTUM", cmp + slAtrS, false, (ind.r1First30Pct <= -e3Cfg.strong_morning_r1_pct ? 9 : 4) + coilBonus, false);
+    }
   }
 
   if (candidates.length === 0) return null;
@@ -2441,7 +2464,11 @@ function evaluateApexExitStep_(ticket, liveCmp, closed5mBars, prev1mBar, atr5m, 
   }
 
   if (isPlaybookA) {
-    // PLAYBOOK A (Catalyst / TIER_1): Uncapped runner to pre-CAS close
+    // PLAYBOOK A (Catalyst / TIER_1): 35m fast failure cut -> Uncapped runner to pre-CAS close
+    const catFail = STRATEGY_CONTRACT.exits.fast_failure_catalyst;
+    if (elapsedMins >= catFail.min_hold_mins && peakR < catFail.max_peak_r && curR <= catFail.cur_r_lte) {
+      return { action: "CLOSE_FULL", exitPrice: liveCmp, reason: "CATALYST_FAILURE_CUT_35M", nextState: "CLOSED", nextSl: nextSl };
+    }
     if (peakR >= GUARDRAILS.RISK_BE_TRIGGER_R) {
       if (wmState) wmState.hitShield = true;
       nextState = "CHANDELIER";
@@ -2452,9 +2479,25 @@ function evaluateApexExitStep_(ticket, liveCmp, closed5mBars, prev1mBar, atr5m, 
       nextSl = ticket.direction === "LONG" ? Math.max(nextSl, netBeSlA, atrTrailA) : Math.min(nextSl, netBeSlA, atrTrailA);
     }
   } else {
-    // PLAYBOOK B (Technical): 65m MFE Time-Stop -> 1.35R True Net BE -> 1.85R T1_LOCK_AND_TRAIL (zero split rows)
+    // PLAYBOOK B (Technical): 20m Fast Failure Cut -> 65m Green-Safe Stagnation -> 1.20R Net BE -> 1.85R T1_LOCK_AND_TRAIL
     const t1LockedNow = Boolean(wmState && wmState.t1Booked) || (peakR >= GUARDRAILS.T1_TARGET_R);
-    if (!t1LockedNow && elapsedMins >= GUARDRAILS.MFE_TIME_STOP_MINS && peakR < GUARDRAILS.MFE_TIME_STOP_MIN_R && curR < 0.25) {
+    const ffCfg = STRATEGY_CONTRACT.exits.fast_failure_tech;
+    const stagCfg = STRATEGY_CONTRACT.exits.stagnation_tech;
+    let consecWrongVwap = 0;
+    if (!t1LockedNow && elapsedMins >= ffCfg.min_hold_mins && peakR < ffCfg.max_peak_r && closed5mBars && vwap > 0) {
+      const postEntryClosed = closed5mBars.filter(function (b) { return b && Number(b.ts || 0) > filledSec; });
+      const recent2 = postEntryClosed.slice(-2);
+      if (recent2.length === 2) {
+        const w0 = ticket.direction === "LONG" ? (recent2[0].c < vwap) : (recent2[0].c > vwap);
+        const w1 = ticket.direction === "LONG" ? (recent2[1].c < vwap) : (recent2[1].c > vwap);
+        if (w0 && w1) consecWrongVwap = 2;
+      }
+    }
+    if (!t1LockedNow && elapsedMins >= ffCfg.min_hold_mins && peakR < ffCfg.max_peak_r &&
+        (consecWrongVwap >= ffCfg.consec_5m_wrong_vwap_closes || curR <= ffCfg.or_cur_r_lte)) {
+      return { action: "CLOSE_FULL", exitPrice: liveCmp, reason: "FAST_FAILURE_CUT_20M", nextState: "CLOSED", nextSl: nextSl };
+    }
+    if (!t1LockedNow && elapsedMins >= stagCfg.min_hold_mins && peakR < stagCfg.max_peak_r && curR <= stagCfg.max_cur_r) {
       return { action: "CLOSE_FULL", exitPrice: liveCmp, reason: "MFE_TIME_STOP_65M", nextState: "CLOSED", nextSl: nextSl };
     }
 

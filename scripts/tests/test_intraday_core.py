@@ -543,6 +543,19 @@ def test_pr2_adv_tiered_slippage_and_satellite_sector_mapping():
     assert map_tv_sector_to_nse("Transportation", "Airlines") == "AVIATION"
 
 
+def test_pr3_tod_rvol_adx_and_contract_sizing():
+    prev = [_bar(555 + i * 5, 100, 101, 99, 100.5, v=300000.0, d="2026-11-25") for i in range(15)]
+    prev += [_bar(700 + i * 5, 100, 101, 99, 100.5, v=80000.0, d="2026-11-25") for i in range(10)]
+    today = [_bar(555 + i * 5, 100, 101, 99, 100.5, v=300000.0, d="2026-11-26") for i in range(6)]
+    today += [_bar(720, 100, 101, 99, 100.5, v=160000.0, d="2026-11-26")]
+    assert 1.9 <= compute_time_of_day_rvol(today, prev, 720) <= 2.1
+
+    sz_cap = size_vol_parity_v21(entry_px=1000.0, sl_px=991.5, gross_risk_inr=1100.0, max_leverage=5.0, equity=100000.0)
+    assert sz_cap["ok"] is True and sz_cap["notional"] <= 125000.0
+    assert sz_cap["reward_to_friction"] >= 8.0
+
+
+
 
 
 

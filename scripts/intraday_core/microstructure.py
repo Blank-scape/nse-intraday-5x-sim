@@ -24,7 +24,7 @@ def compute_daily_atr_pct(daily_bars: List[Dict[str, float]], period: int = 14) 
 
 
 def compute_wilder_adx(bars: List[Dict[str, float]], period: int = 14) -> float:
-    """True 14-period Wilder-smoothed ADX skipping overnight inter-session gaps."""
+    """True 14-period Wilder-smoothed ADX skipping overnight inter-session boundary pairs."""
     if not bars or len(bars) < period * 2:
         return 20.0
     trs, pdms, mdms = [], [], []
@@ -32,16 +32,16 @@ def compute_wilder_adx(bars: List[Dict[str, float]], period: int = 14) -> float:
         cur, prev = bars[i], bars[i - 1]
         is_new_day = cur.get("dateStr") and prev.get("dateStr") and cur["dateStr"] != prev["dateStr"]
         if is_new_day:
-            # Do not inject overnight gap spikes into intraday Wilder DM/TR
-            pdms.append(0.0)
-            mdms.append(0.0)
-            trs.append(max(cur["h"] - cur["l"], 1e-6))
+            # Skip cross-day boundary so opening gap TR and zeroed DM never suppress intraday ADX
             continue
         up = cur["h"] - prev["h"]
         dn = prev["l"] - cur["l"]
         pdms.append(up if (up > dn and up > 0) else 0.0)
         mdms.append(dn if (dn > up and dn > 0) else 0.0)
         trs.append(max(cur["h"] - cur["l"], abs(cur["h"] - prev["c"]), abs(cur["l"] - prev["c"])))
+
+    if len(trs) < period + 2:
+        return 20.0
 
     sm_tr = sum(trs[:period])
     sm_p = sum(pdms[:period])
@@ -72,29 +72,30 @@ def compute_time_of_day_rvol(
     today_bars: List[Dict[str, Any]],
     prev_bars: List[Dict[str, Any]],
     minutes_ist: int,
+    window_mins: int = 10,
 ) -> float:
     """
-    Time-of-day normalized RVOL:
-    - Before 10:15 IST (< 615): compares latest closed bar volume against yesterday's 09:15-10:15 bars
-      matching similar morning time window (avoids 14:00 sleepy bar denominator bias).
-    - After 10:15 IST (>= 615): compares against today's rolling median excluding first 3 opening bars.
+    All-day Time-of-Day normalized RVOL:
+    Matches latest closed bar volume against all prior sessions' +/-10m bars (widen to +/-20m if <2).
     """
     if not today_bars:
         return 1.0
     last_v = max(0.0, float(today_bars[-1]["v"]))
-    if minutes_ist < 615:
+    ref = [
+        float(b["v"])
+        for b in (prev_bars or [])
+        if abs(int(b["minutesIst"]) - int(minutes_ist)) <= window_mins and float(b["v"]) > 0
+    ]
+    if len(ref) < 2:
         ref = [
             float(b["v"])
-            for b in prev_bars
-            if 555 <= b["minutesIst"] <= 615 and abs(b["minutesIst"] - minutes_ist) <= 15 and b["v"] > 0
+            for b in (prev_bars or [])
+            if abs(int(b["minutesIst"]) - int(minutes_ist)) <= (window_mins * 2) and float(b["v"]) > 0
         ]
-        if not ref:
-            ref = [float(b["v"]) for b in prev_bars if 555 <= b["minutesIst"] <= 615 and b["v"] > 0]
-    else:
-        mid_bars = today_bars[3:-1]
-        ref = [float(b["v"]) for b in mid_bars if b["v"] > 0]
-        if len(ref) < 5:
-            ref = [float(b["v"]) for b in prev_bars if 615 <= b["minutesIst"] <= 870 and b["v"] > 0]
+    if len(ref) < 2:
+        ref = [float(b["v"]) for b in today_bars[3:-1] if float(b["v"]) > 0]
+    if not ref:
+        ref = [float(b["v"]) for b in (prev_bars or []) if float(b["v"]) > 0]
 
     if not ref:
         return 1.0
@@ -208,7 +209,7 @@ def compute_5m_primitives(
         ofi5_den += w
     ofi5 = ofi5_num / ofi5_den if ofi5_den > 0 else 0.0
 
-    rvol_tod = compute_time_of_day_rvol(today_bars, prev_bars, last["minutesIst"])
+    rvol_tod = compute_time_of_day_rvol(today_bars, all_prev_bars if all_prev_bars else prev_bars, last["minutesIst"])
     poc = compute_12bin_poc(today_bars, day_lo, day_hi)
     wilder_adx = compute_wilder_adx(closed_bars, 14)
 

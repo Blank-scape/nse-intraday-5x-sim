@@ -300,7 +300,7 @@ function runAll() {
   assert(gGrind2.pScore >= 68 && gGrind2.regime === "TREND_FULL", "Tick 2 must upgrade to TREND_FULL, got " + JSON.stringify(gGrind2));
   console.log("[PASS] Test 4: Official T-1 NSE index prevClose fix & broad-grind TREND_FULL verified.");
 
-  // TEST 5: Dynamic % of Live Equity Risk Sizing & 2.5% Daily Breaker
+  // TEST 5: Contract Clamped Risk [650, 1100], 2.5% Daily Breaker, 125k Cap & 1R>=5x / T1>=8x Hurdle
   const g2L = engine.evaluatePredictabilityShield_(
     { dateStr: "2026-11-30", hhmm: 1030, totalMinutes: 630 },
     { price: 25820, prevClose: 25600, officialPrevClose: 25600, bars: grindBars }, null,
@@ -308,9 +308,21 @@ function runAll() {
     { netPnl: 0, openMtm: 0, consecutiveLosses: 0, totalEntriesToday: 0, totalEntriesMonth: 0, liveEquity: 200000 },
     { date: "2026-11-30", regime: "TREND_FULL", consecUp: 0 }
   );
-  assert.strictEqual(g2L.grossRisk, 2100, "TREND_FULL risk at 2L equity must scale to 1.05% = Rs 2100");
+  assert.strictEqual(g2L.grossRisk, 1100, "Clamped contract risk must cap at Rs 1100 ceiling");
   assert.strictEqual(g2L.dailyLossCapInr, 5000, "Daily max loss cap at 2L equity must scale to 2.5% = Rs 5000");
-  console.log("[PASS] Test 5: Dynamic % live-equity risk sizing (1.05%) & 2.5% daily loss cap verified.");
+  const g1L = engine.evaluatePredictabilityShield_(
+    { dateStr: "2026-11-30", hhmm: 1030, totalMinutes: 630 },
+    { price: 25820, prevClose: 25600, officialPrevClose: 25600, bars: grindBars }, null,
+    { price: 16, prevClose: 16 }, { bSec: 0.78, spreadPct: 1.0 },
+    { netPnl: 0, openMtm: 0, consecutiveLosses: 0, totalEntriesToday: 0, totalEntriesMonth: 0, liveEquity: 100000 },
+    { date: "2026-11-30", regime: "TREND_FULL", consecUp: 0 }
+  );
+  assert.strictEqual(g1L.grossRisk, 950, "TREND_FULL risk at 1L equity must be 0.95% = Rs 950");
+  const szCap = engine.sizeVolatilityParityEven_(1000, 8.5, 1100, 5, 100000, false, 2.5, false, "LONG", { advInr: 6e9 }, "PB_B_TECH");
+  assert(szCap.ok && szCap.exposure <= 125000, "Max single notional must obey Rs 125,000 cap, got " + szCap.exposure);
+  const szSmall = engine.sizeVolatilityParityEven_(500, 9.0, 650, 5, 100000, false, 2.5, false, "LONG", { advInr: 6e9 }, "PB_B_TECH");
+  assert(szSmall.ok && szSmall.exposure < 55000, "Sub-55k high-ATR ticket must remain allowed (notional_min_inr=0)");
+  console.log("[PASS] Test 5: Clamped risk [650,1100], 125k notional cap, notional_min=0 & 1R>=5x/T1>=8x verified.");
 
   // TEST 6: Microstructure Guards (RS, Gap-Down Trap, PDH, ATS_Z, MWPL, Max 1 Slot/Sector, Midday Lull, Trap)
   const secMock = {
@@ -321,20 +333,20 @@ function runAll() {
   const longOrbBars = build5mBars("2026-12-01", 1005, (i, m, op) => {
     if (i < 3) return { o: op, h: op + 4, l: op - 2, c: op + 3, v: 120000 };
     if (i < 5) return { o: op + 3, h: op + 7, l: op + 1, c: op + 5, v: 130000 };
-    return { o: op + 5, h: op + 16, l: op + 4, c: op + 15, v: 260000 };
+    return { o: op + 4, h: op + 12, l: op + 3, c: op + 11, v: 260000 };
   }, 6, "2026-11-30", 1000);
   const baseMacro = { mDomestic: 0.75, mExternal: 0.20, longMult: 1, shortMult: 0.65, euOpenMin: 810, nqPct: 0.8, brentPct: 0 };
-  const baseGate = { regime: "TREND_FULL", grossRisk: 1050, longAllowed: true, shortAllowed: true, niftyChgPct: 0.60, vix: 15 };
+  const baseGate = { regime: "TREND_FULL", grossRisk: 950, longAllowed: true, shortAllowed: true, niftyChgPct: 0.60, vix: 15 };
   const baseThrot = { maxLeverage: 5, riskMult: 1, equity: 100000 };
 
-  const sigBase = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, qStock: { avgTradeSizeZ: 0.2, noiseAreaPct: 0.9 } }, null);
-  const sigAts = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, qStock: { avgTradeSizeZ: 2.1, noiseAreaPct: 0.9 } }, null);
+  const sigBase = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, qStock: { avgTradeSizeZ: 0.2, noiseAreaPct: 0.9, advInr: 6e9 } }, null);
+  const sigAts = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, qStock: { avgTradeSizeZ: 2.1, noiseAreaPct: 0.9, advInr: 6e9 } }, null);
   assert(sigBase && sigAts && sigAts.qScore >= sigBase.qScore + 3.5, "ATS_Z >= 1.5 must boost Q-score by +4");
 
-  const sigTrap = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, trapBlacklist: { INFY: { type: "GUIDANCE_CUT" } } }, null);
+  const sigTrap = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, qStock: { advInr: 6e9 }, trapBlacklist: { INFY: { type: "GUIDANCE_CUT" } } }, null);
   assert.strictEqual(sigTrap, null, "TRAP_BLACKLIST must veto LONG");
 
-  const sigSecCap = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, openSectors: ["IT"] }, null);
+  const sigSecCap = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, openSectors: ["IT"], qStock: { advInr: 6e9 } }, null);
   assert.strictEqual(sigSecCap, null, "Max 1 open slot per NSE Sector must veto second IT slot");
 
   const shortGapBars = build5mBars("2026-12-01", 950, (i, m, op) => ({ o: op - i, h: op - i + 1, l: op - i - 5, c: op - i - 4, v: 260000 }), 6, "2026-11-30", 1000);
@@ -357,7 +369,7 @@ function runAll() {
   const pbAT1 = engine.evaluateApexExitStep_(tkB, 1020, [], null, 2.0, 1005, 2.0, { dateStr: "2026-12-01", hhmm: 1045, epochSec: 4000 }, Object.assign({}, wmB, { playbookClass: "PB_A_CATALYST", peakFav: 1020 }), null);
   assert.notStrictEqual(pbAT1.action, "BOOK_HALF", "Playbook A must not chop at 1.85R T1");
 
-  const pbBMfe = engine.evaluateApexExitStep_(tkB, 1001, [], null, 2.0, 1000, 0.1, { dateStr: "2026-12-01", hhmm: 1110, epochSec: 1000 + 66 * 60 }, { initSl: 990, peakFav: 1002, playbookClass: "PB_B_TECH", filledSec: 1000, slUpdatedSec: 1000 }, null);
+  const pbBMfe = engine.evaluateApexExitStep_(tkB, 999.5, [], null, 2.0, 1000, -0.05, { dateStr: "2026-12-01", hhmm: 1110, epochSec: 1000 + 66 * 60 }, { initSl: 990, peakFav: 1002, playbookClass: "PB_B_TECH", filledSec: 1000, slUpdatedSec: 1000 }, null);
   assert.strictEqual(pbBMfe.reason, "MFE_TIME_STOP_65M");
 
   const slFirst = engine.evaluateApexExitStep_(tkB, 989.5, [], null, 2.0, 1000, -1.0, { dateStr: "2026-12-07", hhmm: 1520, epochSec: 9000 }, wmB, null);
@@ -574,19 +586,27 @@ function runAll() {
   assert.strictEqual(secKeepSat.sector, "SATELLITE");
 
   const hegamBars = build5mBars("2026-12-02", 328, (i, m, op) => {
-    if (i < 3) return { o: op - 5, h: op + 3, l: op - 8, c: op + 2, v: 200000 };
-    if (i < 5) return { o: op + 2, h: op + 8, l: op, c: op + 7, v: 320000 };
-    return { o: op + 7, h: op + 16, l: op + 6, c: op + 15, v: 650000 };
+    if (i < 3) return { o: op, h: op + 2, l: op - 1, c: op + 1.5, v: 200000 };
+    if (i < 5) return { o: op + 1.5, h: op + 3, l: op + 0.5, c: op + 2.5, v: 320000 };
+    return { o: op + 2.5, h: op + 7.5, l: op + 2, c: op + 6.8, v: 650000 };
   }, 6, "2026-12-01", 328);
   const redDayMacro = { mDomestic: -0.65, mExternal: -0.20, longMult: 0.65, shortMult: 1.0, euOpenMin: 810, nqPct: -0.4, brentPct: 0 };
   const redDayGate = { regime: "SELECTIVE_ROTATION", grossRisk: 900, longAllowed: true, shortAllowed: true, niftyChgPct: -0.86, vix: 16 };
-  const hegamSig = engine.evaluatePlaybooksV23_(
+  const hegamNoCat = engine.evaluatePlaybooksV23_(
     "HEGAM", hegamBars, 328, { dateStr: "2026-12-02", hhmm: 945, totalMinutes: 585 },
     redDayMacro, secMock, redDayGate, baseThrot, 4.5, null, null, "NONE",
-    { sector: "SATELLITE", industry: "SAT_HEGAM", mcapCr: 18000, isFno: false, qStock: { sector: "SATELLITE", avgTradeSizeZ: 1.6, noiseAreaPct: 3.2, yzVol: 0.045, edgeSpread: 0.0008, advInr: 2e9 } },
+    { sector: "SATELLITE", industry: "SAT_HEGAM", mcapCr: 18000, isFno: false, qStock: { sector: "SATELLITE", avgTradeSizeZ: 1.6, noiseAreaPct: 3.2, advInr: 2e9 } },
     null
   );
-  assert(hegamSig && hegamSig.direction === "LONG" && hegamSig.qScore >= 63, "High-RVOL SATELLITE breakout must qualify even on -0.86% Nifty day, got " + JSON.stringify(hegamSig));
+  assert.strictEqual(hegamNoCat, null, "Uncarded counter-trend LONG on -0.86% Nifty red day must be blocked (counterTrendLongOk removed)");
+
+  const hegamSig = engine.evaluatePlaybooksV23_(
+    "HEGAM", hegamBars, 328, { dateStr: "2026-12-02", hhmm: 945, totalMinutes: 585 },
+    redDayMacro, secMock, redDayGate, baseThrot, 4.5, null, { bias: "BULLISH", tier: "TIER_1_EVENT" }, "NONE",
+    { sector: "SATELLITE", industry: "SAT_HEGAM", mcapCr: 18000, isFno: false, qStock: { sector: "SATELLITE", avgTradeSizeZ: 1.6, noiseAreaPct: 3.2, advInr: 2e9 } },
+    null
+  );
+  assert(hegamSig && hegamSig.direction === "LONG" && hegamSig.qScore >= 70, "TIER_1_EVENT high-RVOL SATELLITE breakout must qualify even on -0.86% Nifty day, got " + JSON.stringify(hegamSig));
 
   const weakSatBars = build5mBars("2026-12-02", 1000, (i, m, op) => ({ o: op, h: op + 2, l: op - 1, c: op + 1, v: 100000 }), 6, "2026-12-01", 1000);
   const weakSatSig = engine.evaluatePlaybooksV23_(
@@ -731,7 +751,71 @@ function runAll() {
   assert(cfTech.netPnl > 0 && cfTech.exitPx >= 1014, "Counterfactual must hold past 1.85R via T1_LOCK_AND_TRAIL instead of early fixed chop, got " + JSON.stringify(cfTech));
   console.log("[PASS] Test 20: Zero hot-path AI bloat & evaluateApexExitStep_ counterfactual parity verified.");
 
-  console.log("\nALL 20 v24.0 APEX-PRIME SUITES PASSED (0 FAILURES).");
+  // TEST 21: PR 3 All-Day ToD RVOL, Gap-Free ADX, Clamped [650,1100] Risk & Strict E1/E2 Quality
+  const prevSession = [];
+  for (let i = 0; i < 40; i++) {
+    const m = 555 + (i * 5);
+    prevSession.push({ dateStr: "2026-11-30", minutesIst: m, o: 1000, h: 1002, l: 998, c: 1001, v: m < 630 ? 300000 : 80000 });
+  }
+  const todayAfternoon = [
+    { dateStr: "2026-12-01", minutesIst: 555, o: 1001, h: 1004, l: 1000, c: 1003, v: 350000 },
+    { dateStr: "2026-12-01", minutesIst: 600, o: 1003, h: 1005, l: 1002, c: 1004, v: 300000 },
+    { dateStr: "2026-12-01", minutesIst: 605, o: 1004, h: 1006, l: 1003, c: 1005, v: 290000 },
+    { dateStr: "2026-12-01", minutesIst: 610, o: 1005, h: 1006, l: 1004, c: 1005, v: 280000 },
+    { dateStr: "2026-12-01", minutesIst: 720, o: 1005, h: 1008, l: 1004, c: 1007, v: 160000 }
+  ];
+  const pmRvol = engine.computeTimeOfDayRvol_(todayAfternoon, prevSession, 720);
+  assert(pmRvol >= 1.9 && pmRvol <= 2.1, "All-day ToD RVOL at 12:00 must compare against prior 12:00 (~80k -> 2.0x), got " + pmRvol);
+
+  const extendedTopBars = build5mBars("2026-12-01", 1005, (i, m, op) => {
+    if (i < 5) return { o: op, h: op + 3, l: op - 2, c: op + 2, v: 110000 };
+    return { o: op + 2, h: op + 30, l: op + 1, c: op + 12, v: 280000 }; // Huge upper wick (18/29 = 0.62) & extended
+  }, 6, "2026-11-30", 1000);
+  const sigBadWick = engine.evaluatePlaybooksV23_("INFY", extendedTopBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, baseThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, qStock: { avgTradeSizeZ: 1.5, advInr: 6e9 } }, null);
+  assert.strictEqual(sigBadWick, null, "E1_ORB_DRIVE must reject exhausted upper-wick breakout candle");
+
+  const sigShortFloor = engine.evaluatePlaybooksV23_("TATASTEEL",
+    build5mBars("2026-12-01", 995, (i, m, op) => {
+      if (i < 5) return { o: op, h: op + 2, l: op - 4, c: op - 3, v: 120000 };
+      return { o: op - 3, h: op - 2, l: op - 9, c: op - 8, v: 280000 };
+    }, 6, "2026-11-30", 1000),
+    1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 },
+    { mDomestic: -0.7, mExternal: -0.2, longMult: 0.65, shortMult: 0.65, euOpenMin: 810, nqPct: -0.5, brentPct: 0 },
+    secMock, { regime: "SELECTIVE_ROTATION", grossRisk: 760, longAllowed: true, shortAllowed: true, niftyChgPct: -0.5, vix: 15 },
+    baseThrot, 3.5, null, null, "NONE",
+    { sector: "METAL", industry: "FERROUS", mcapCr: 190000, isFno: true, qStock: { preOpenBasisShockBps: 200, avgTradeSizeZ: 1.8, advInr: 6e9 } }, null
+  );
+  assert(sigShortFloor && sigShortFloor.riskBudgetInr === 650, "Short risk under stacked penalties must clamp at Rs 650 floor, got " + (sigShortFloor && sigShortFloor.riskBudgetInr));
+  console.log("[PASS] Test 21: All-day ToD RVOL, upper-wick E1 veto & clamped [650,1100] risk parity verified.");
+
+  // TEST 22: PR 3 2-Stage Exits (20m Fast Failure, 35m Catalyst Cut, Green-Safe 65m Hold)
+  const ff5m = [
+    { ts: 1000, dateStr: "2026-12-01", minutesIst: 580, o: 1000, h: 1001, l: 998, c: 999, v: 50000 },
+    { ts: 1300, dateStr: "2026-12-01", minutesIst: 585, o: 999, h: 1000, l: 996, c: 997, v: 50000 }
+  ];
+  const ffExit = engine.evaluateApexExitStep_(
+    { symbol: "TCS", dateIssued: "2026-12-01 09:30:00", direction: "LONG", playbook: "E1_ORB_DRIVE", status: "ACTIVE_LIVE", exitState: "BREATHE", entryPrice: 1000, entryTrigger: 1000, stopLoss: 990, target1: 1018.5, qty: 20 },
+    997, ff5m, null, 2.0, 1001, -0.3, { dateStr: "2026-12-01", hhmm: 955, epochSec: 900 + (22 * 60) },
+    { initSl: 990, peakFav: 1001, peakAdv: 996, filledSec: 900, slUpdatedSec: 900, playbookClass: "PB_B_TECH" }, null
+  );
+  assert.strictEqual(ffExit.reason, "FAST_FAILURE_CUT_20M", "Dead breakout closing 2x below VWAP at 22m must cut early");
+
+  const greenHold65 = engine.evaluateApexExitStep_(
+    { symbol: "TCS", dateIssued: "2026-12-01 09:30:00", direction: "LONG", playbook: "E1_ORB_DRIVE", status: "ACTIVE_LIVE", exitState: "BREATHE", entryPrice: 1000, entryTrigger: 1000, stopLoss: 990, target1: 1018.5, qty: 20 },
+    1001.5, ff5m, null, 2.0, 1000, 0.15, { dateStr: "2026-12-01", hhmm: 1040, epochSec: 900 + (66 * 60) },
+    { initSl: 990, peakFav: 1002.5, peakAdv: 999, filledSec: 900, slUpdatedSec: 900, playbookClass: "PB_B_TECH" }, null
+  );
+  assert.strictEqual(greenHold65.action, "HOLD", "65m green position (curR=+0.15 > +0.05) must NOT exit on stagnation timer");
+
+  const catFail35 = engine.evaluateApexExitStep_(
+    { symbol: "LT", dateIssued: "2026-12-01 09:30:00", direction: "LONG", playbook: "E1_SCALPER_FLUSH_DIP", status: "ACTIVE_LIVE", exitState: "BREATHE", entryPrice: 1000, entryTrigger: 1000, stopLoss: 985, target1: 1027.75, qty: 20 },
+    992.5, ff5m, null, 2.0, 1000, -0.75, { dateStr: "2026-12-01", hhmm: 1010, epochSec: 900 + (36 * 60) },
+    { initSl: 985, peakFav: 1001, peakAdv: 992.5, filledSec: 900, slUpdatedSec: 900, playbookClass: "PB_A_CATALYST" }, null
+  );
+  assert.strictEqual(catFail35.reason, "CATALYST_FAILURE_CUT_35M", "Playbook A failing -0.50R at 36m must trigger 35m failure cut");
+  console.log("[PASS] Test 22: 20m Fast Failure Cut, 35m Catalyst Cut & green-safe 65m hold verified.");
+
+  console.log("\nALL 22 v24.0 APEX-PRIME SUITES PASSED (0 FAILURES).");
 }
 
 runAll();
