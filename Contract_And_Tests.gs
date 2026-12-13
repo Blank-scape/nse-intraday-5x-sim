@@ -1,6 +1,6 @@
 ﻿/**
  * ============================================================================
- * CONTRACT, SCHEMA BINDER, SAFE CACHE & V8 PREFLIGHT SUITE (v23.0 LEAN-APEX)
+ * CONTRACT, SCHEMA BINDER, SAFE CACHE & V8 PREFLIGHT SUITE (v24.0 APEX-PRIME)
  * Pure Apps Script V8 + Node.js compatible (zero I/O unit verification)
  * 7 Visible Tabs (+ 2 Hidden System Tabs: _STATE_STORE, Quant_Daily_Cache)
  * ============================================================================
@@ -208,7 +208,7 @@ const STRATEGY_CONTRACT = Object.freeze({
     step1_lock_trigger_r: 1.00,
     step1_lock_sl_r: -0.25,
     true_net_be_trigger_r: 1.20,
-    require_5m_close_for_trail: true,
+    require_5m_close_for_trail: false,
     t1_mode: "LOCK_AND_TRAIL",
     t1_lock_sl_r: 1.20,
     t1_chandelier_atr_mult: 2.0,
@@ -486,7 +486,7 @@ function runPreflightSuite_() {
   }
   assert(caughtDup, "Must reject duplicate headers");
   const schemaKeys = Object.keys(TAB_SCHEMAS);
-  assert(schemaKeys.length === 7, "Lean v23.0 must have exactly 7 TAB_SCHEMAS");
+  assert(schemaKeys.length === 7, "v24.0 APEX-PRIME must have exactly 7 TAB_SCHEMAS");
   schemaKeys.forEach(function (tabName) {
     const colMap = bindSchema_(tabName, TAB_SCHEMAS[tabName].required);
     assert(colMap !== null && Object.keys(colMap).length === TAB_SCHEMAS[tabName].required.length, "Schema bind failed: " + tabName);
@@ -531,7 +531,7 @@ function runPreflightSuite_() {
     }
   }
 
-  if (typeof Logger !== "undefined") Logger.log("ALL V23.0 LEAN CONTRACT PREFLIGHT INVARIANT TESTS PASSED.");
+  if (typeof Logger !== "undefined") Logger.log("ALL V24.0 APEX-PRIME CONTRACT PREFLIGHT INVARIANT TESTS PASSED.");
   return true;
 }
 

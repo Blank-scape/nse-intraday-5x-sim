@@ -1,17 +1,15 @@
 /**
  * ============================================================================
- * PRODUCTION v23.0 LEAN-APEX - PURE INTRADAY 5X LONG/SHORT ENGINE
+ * PRODUCTION v24.0 APEX-PRIME - PURE INTRADAY 5X LONG/SHORT ENGINE
  * ----------------------------------------------------------------------------
- * Engine:       5x MIS Intraday Long/Short Simulation (Google Apps Script + Sheets)
- * Architecture: Dual-Cadence Heartbeat (Inline 5m Entry + 1m Execution/Exit)
- *               Non-blocking Network I/O & AI -> Bounded <4s LockService Commit
- * Sizing:       Dynamic % Equity Risk (1.05%/0.90%/0.60%) + HWM Throttle + 0.33x Cap
- * Data Bridge:  GitHub Actions Quant_Daily_Cache (Official T-1 Index Closes, FII OI,
- *               MWPL%, EDGE Spread, YZ Vol, ATS_Z, Noise Area, 0.65 Corr, Satellites)
- * Engines:      E1 Open Structure (Flush/Overgap/ORB) | E2 VWAP Reload | E3 PM Momentum
- * AI Council:   Single-Shot Forensic P0B + Midday P0B | P1 Sniper (<10:30) | P2 Flow (>=10:30)
- * Exits:        Playbook A (Uncapped Runner) vs Playbook B (65m MFE + 1.85R T1)
- *               +1.0R Risk-Cut (-0.25R) -> +1.35R True Net BE -> Date-Switched Pre-CAS
+ * Contract:     config/strategy_contract.json (schema_version 24.0.0)
+ * Architecture: Single Heartbeat (Exits FIRST -> Detached 5m Scan -> Locked Commit)
+ *               Zero Hot-Path AI | 08:45 IST Pre-Market P0B FrameCheck
+ * Sizing:       Clamped [650, 1100] Risk | 125k Max Notional | 1R>=5x & T1>=8x
+ * Data Bridge:  GitHub Quant_Daily_Cache (T-1 Close, ATR, sec_list, MWPL%, Satellites)
+ * Engines:      E1 Open Structure | E2 VWAP Reload | E3 PM Momentum (1 Slot/Sector)
+ * Exits:        20m Fast Failure | 35m Catalyst Cut | +1.0R->-0.25R | +1.20R Net BE
+ *               Playbook A (Uncapped) vs Playbook B (1.85R T1_LOCK_AND_TRAIL)
  * Tabs:         7 Visible + 2 Hidden (_STATE_STORE, Quant_Daily_Cache)
  * ============================================================================
  */
@@ -23,7 +21,7 @@ if (typeof module !== "undefined" && typeof require !== "undefined" && typeof gl
   Object.assign(globalThis, require("./Contract_And_Tests.gs"));
 }
 
-const ENGINE_VERSION = "v23.0-LEAN-APEX";
+const ENGINE_VERSION = "v24.0-APEX-PRIME";
 const TIMEZONE_IST = "Asia/Kolkata";
 const STARTING_CAPITAL_INR = 100000;
 
@@ -73,6 +71,7 @@ const GUARDRAILS = Object.freeze({
   RISK_PCT_COOLDOWN: STRATEGY_CONTRACT.sizing.base_risk_pct_equity * 0.60,
   RISK_FLOOR_INR: STRATEGY_CONTRACT.sizing.risk_inr_floor,
   RISK_CAP_INR: STRATEGY_CONTRACT.sizing.risk_inr_cap,
+  RISK_THROTTLED_FLOOR_INR: 350,
   MAX_DAILY_LOSS_PCT: STRATEGY_CONTRACT.regime_and_risk.daily_max_loss_pct,
   DAILY_MAX_LOSS_FLOOR_INR: STRATEGY_CONTRACT.regime_and_risk.daily_max_loss_floor_inr,
   MAX_TRADES_PER_DAY: STRATEGY_CONTRACT.regime_and_risk.max_trades_per_day,
@@ -220,7 +219,7 @@ const DEFAULT_FALLBACK_SEEDS = Object.keys(STOCK_METADATA);
 function onOpen() {
   try {
     SpreadsheetApp.getUi()
-      .createMenu("NSE Intraday 5x v23.0")
+      .createMenu("NSE Intraday 5x v24.0")
       .addItem("1. Run Single Master Heartbeat Now", "runMasterHeartbeatManual")
       .addItem("2. Refresh 5-Min Radar & M_domestic", "refreshRadarAndMacroManual")
       .addSeparator()
@@ -233,7 +232,7 @@ function onOpen() {
       .addItem("6. Run V8 Preflight Regression Suite", "runPreflightFromUi")
       .addItem("7. Consolidate Script Properties (<= 7 Keys)", "pruneLegacyScriptProperties")
       .addItem("8. Set GEMINI_API_KEYS (Dialog)", "promptAndSaveGeminiKeys")
-      .addItem("9. Install Clean Triggers & Upgrade Sheet (v23.0)", "setupOrUpgradeV23Engine")
+      .addItem("9. Install Clean Triggers & Upgrade Sheet (v24.0)", "setupOrUpgradeV23Engine")
       .addItem("10. Delete 4 Legacy Bloat Tabs (Safe Formula Rewrite)", "cleanupLegacyBloatTabs")
       .addItem("11. Inspect Gemini Key Pool Quotas", "inspectApiKeyPoolHealth")
       .addItem("12. FACTORY RESET (Rs 1,00,000 Clean Ledger)", "factoryResetV23MasterEngine")
@@ -272,7 +271,7 @@ function runPreflightFromUi() {
   runPreflightSuite_();
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    if (ss) ss.toast("ALL V23.0 LEAN CONTRACT PREFLIGHT INVARIANT TESTS PASSED.", ENGINE_VERSION, 5);
+    if (ss) ss.toast("ALL V24.0 APEX-PRIME CONTRACT PREFLIGHT INVARIANT TESTS PASSED.", ENGINE_VERSION, 5);
   } catch (e) {}
 }
 
@@ -621,7 +620,7 @@ function rewireDashboardSection2B_(ss) {
     ensureLedgerV24Headers_(ss);
     try {
       dash.getRange("G5:H5").setFormulas([[
-        '=IFERROR(COUNTA(UNIQUE(FILTER(Audited_Ledger_and_Friction!AD5:AD2000,Audited_Ledger_and_Friction!AD5:AD2000<>""))),0)',
+        '=IF(COUNTIF(Audited_Ledger_and_Friction!AD5:AD2000,"<>")=0,0,ROWS(UNIQUE(FILTER(Audited_Ledger_and_Friction!AD5:AD2000,Audited_Ledger_and_Friction!AD5:AD2000<>""))))',
         '=IFERROR(SUMPRODUCT(--(QUERY(Audited_Ledger_and_Friction!W5:AD2000,"select sum(W) where AD<>\'\' group by AD label sum(W) \'\'",0)>0))/MAX(1,G5),0)'
       ]]);
     } catch (eG5) {}
@@ -710,10 +709,10 @@ function setupOrUpgradeV23Engine() {
       if (!bSh) continue;
       const bRng = bSh.getRange(bannerCells[bi][1]);
       const bVal = String(bRng.getValue() || "");
-      if (/v2[12]\.[0-9.]+/i.test(bVal)) bRng.setValue(bVal.replace(/v2[12]\.[0-9.]+/gi, "v23.0"));
+      if (/v2[1-3]\.[0-9.]+/i.test(bVal)) bRng.setValue(bVal.replace(/v2[1-3]\.[0-9.]+/gi, "v24.0"));
     }
   } catch (eBan) {}
-  ss.getSheetByName(SHEET_NAMES.DASHBOARD).getRange("I2:J2").setValues([["ARMED_V23_0_LEAN", "Lean 7-Tab Engine + 1m Heartbeat + 15:50 Watchdog + 19:00 GH Factory"]]);
+  ss.getSheetByName(SHEET_NAMES.DASHBOARD).getRange("I2:J2").setValues([["ARMED_V24_0_APEX", "v24.0 Contract Engine + 1m Heartbeat + 15:50 Watchdog + 19:00 GH Factory"]]);
 }
 
 function factoryResetV23MasterEngine() {
@@ -734,7 +733,7 @@ function factoryResetV23MasterEngine() {
     if (jSh.getLastRow() >= 2) {
       jSh.getRange(2, 1, jSh.getLastRow() - 1, Math.max(13, jSh.getLastColumn())).clearContent();
     }
-    jSh.getRange(2, 1, 1, 13).setValues([[getIstClock_().dateStr, "INITIALIZED_V23_0", 100, 0, 0, 0, 15, 0, 0, 0, 0, 0, STARTING_CAPITAL_INR]]);
+    jSh.getRange(2, 1, 1, 13).setValues([[getIstClock_().dateStr, "INITIALIZED_V24_0", 100, 0, 0, 0, 15, 0, 0, 0, 0, 0, STARTING_CAPITAL_INR]]);
   }
   const mSh = ss.getSheetByName(SHEET_NAMES.MATRIX);
   if (mSh && mSh.getLastRow() >= 5) mSh.getRange(5, 1, 16, 13).clearContent();
@@ -1238,15 +1237,18 @@ function fetchDailyAtrPctMap_(symbols, tvMap, cache, fetchCounterObj, warmAll, q
   return atrMap;
 }
 
-function fetchTradingViewTop50_(secMap, cache) {
+function fetchTradingViewTop50_(secMap, cache, universeSymsOpt) {
   const cached = cache ? safeJsonParse_(cache.get("TV_UNIVERSE_50"), null) : null;
   if (cached && cached.length >= 10) return cached;
   if (cache && getHostCircuitOpen_(cache, "TV_SCAN")) return [];
 
-  const buckets = [];
+  const gainers = [], losers = [];
+  const tvTickersFilter = (Array.isArray(universeSymsOpt) && universeSymsOpt.length >= 40)
+    ? universeSymsOpt.map(function (s) { return "NSE:" + s; })
+    : [];
   const specs = [
-    { sortBy: "change", sortOrder: "desc", minChg: 0.25, maxChg: 14.0 },
-    { sortBy: "change", sortOrder: "asc", minChg: -14.0, maxChg: -0.25 }
+    { target: gainers, sortBy: "change", sortOrder: "desc", minChg: 0.25, maxChg: 14.0 },
+    { target: losers, sortBy: "change", sortOrder: "asc", minChg: -14.0, maxChg: -0.25 }
   ];
   for (let s = 0; s < specs.length; s++) {
     try {
@@ -1260,7 +1262,7 @@ function fetchTradingViewTop50_(secMap, cache) {
           { left: "relative_volume_10d_calc", operation: "greater", right: 1.15 }
         ],
         options: { lang: "en" }, markets: ["india"],
-        symbols: { query: { types: ["stock"] }, tickers: [] },
+        symbols: { query: { types: tvTickersFilter.length > 0 ? [] : ["stock"] }, tickers: tvTickersFilter },
         columns: ["name", "close", "change", "ATR", "relative_volume_10d_calc", "sector", "industry", "market_cap_basic", "volume"],
         sort: { sortBy: specs[s].sortBy, sortOrder: specs[s].sortOrder }, range: [0, 20]
       };
@@ -1278,19 +1280,20 @@ function fetchTradingViewTop50_(secMap, cache) {
         const dailyAtrPct = (cmp > 0 && atr > 0) ? Number(((atr / cmp) * 100).toFixed(2)) : 2.5;
         if (dailyAtrPct < GUARDRAILS.DAILY_ATR_MIN_PCT || dailyAtrPct > GUARDRAILS.DAILY_ATR_MAX_PCT) continue;
         const rawInd = String(d[6] || "").trim();
-        buckets.push({
+        specs[s].target.push({
           symbol: sym, close: cmp, chgPct: Number(d[2] || 0), dailyAtrPct: dailyAtrPct,
           relVol: Number(d[4] || 1), tvSector: String(d[5] || ""), industry: rawInd || ("SAT_" + sym),
-          mcapCr: Number(d[7] || 0) / 1e7, isFno: secMap[sym] === "NO BAND" || secMap[sym] === "NOBAND"
+          mcapCr: Number(d[7] || 0) / 1e7, isFno: Boolean(secMap && (secMap[sym] === "NO BAND" || secMap[sym] === "NOBAND"))
         });
       }
     } catch (e) {
       if (cache) recordHostFailure_(cache, "TV_SCAN", 180);
     }
   }
-  const seen = {}, out = [];
-  for (let i = 0; i < buckets.length && out.length < 40; i++) {
-    if (!seen[buckets[i].symbol]) { seen[buckets[i].symbol] = true; out.push(buckets[i]); }
+  const seen = {}, out = [], maxLen = Math.max(gainers.length, losers.length);
+  for (let i = 0; i < maxLen && out.length < 40; i++) {
+    if (i < gainers.length && !seen[gainers[i].symbol]) { seen[gainers[i].symbol] = true; out.push(gainers[i]); }
+    if (out.length < 40 && i < losers.length && !seen[losers[i].symbol]) { seen[losers[i].symbol] = true; out.push(losers[i]); }
   }
   if (cache && out.length > 0) safeCachePut_(cache, "TV_UNIVERSE_50", out, 240);
   return out;
@@ -1693,19 +1696,22 @@ function evaluatePredictabilityShield_(clock, niftyBars5m, midcapBars5m, vixQuot
   const monthCapReached = Boolean(dayStats && dayStats.totalEntriesMonth >= GUARDRAILS.MAX_TRADES_PER_MONTH);
   const tradesExhausted = Boolean((dayStats && dayStats.totalEntriesToday >= GUARDRAILS.MAX_TRADES_PER_DAY) || monthCapReached);
 
-  let coreSlots = 0, grossRisk = 0;
+  let coreSlots = 0, baseGrossRisk = 0, grossRisk = 0;
   if (regime === "TREND_FULL") {
     coreSlots = 2;
-    grossRisk = Math.max(GUARDRAILS.RISK_FLOOR_INR, Math.min(GUARDRAILS.RISK_CAP_INR, Math.round(eqBase * GUARDRAILS.RISK_PCT_BASE * eventRiskMult)));
+    baseGrossRisk = Math.max(GUARDRAILS.RISK_FLOOR_INR, Math.min(GUARDRAILS.RISK_CAP_INR, Math.round(eqBase * GUARDRAILS.RISK_PCT_BASE)));
+    grossRisk = eventRiskMult < 1 ? Math.max(GUARDRAILS.RISK_THROTTLED_FLOOR_INR, Math.round(baseGrossRisk * eventRiskMult)) : baseGrossRisk;
   } else if (regime === "SELECTIVE_ROTATION") {
     coreSlots = 2;
     const pctSel = inCooldown ? GUARDRAILS.RISK_PCT_COOLDOWN : GUARDRAILS.RISK_PCT_SELECTIVE;
-    grossRisk = Math.max(GUARDRAILS.RISK_FLOOR_INR, Math.min(GUARDRAILS.RISK_CAP_INR, Math.round(eqBase * pctSel * eventRiskMult)));
+    baseGrossRisk = Math.max(GUARDRAILS.RISK_FLOOR_INR, Math.min(GUARDRAILS.RISK_CAP_INR, Math.round(eqBase * pctSel)));
+    grossRisk = eventRiskMult < 1 ? Math.max(GUARDRAILS.RISK_THROTTLED_FLOOR_INR, Math.round(baseGrossRisk * eventRiskMult)) : baseGrossRisk;
   }
 
   return {
     date: clock && clock.dateStr ? clock.dateStr : "",
-    regime: regime, pScore: pScore, longPScore: longPScore, coreSlots: coreSlots, grossRisk: grossRisk,
+    regime: regime, pScore: pScore, longPScore: longPScore, coreSlots: coreSlots,
+    baseGrossRisk: baseGrossRisk, eventRiskMult: eventRiskMult, grossRisk: grossRisk,
     dailyLossCapInr: dailyLossCapInr,
     tradesExhausted: tradesExhausted, monthCapReached: monthCapReached, eventLockout: eventLockout, macroEventType: macroEventType,
     hardBreaker: hardCash, consecUp: consecUp,
@@ -1815,7 +1821,9 @@ function computeOhlcv5mPrimitives_(closedBars5m, currentDateStr, prevCloseMeta, 
 
   const latestPrevDate = allPrevBars.length > 0 ? allPrevBars[allPrevBars.length - 1].dateStr : null;
   const prevBars = latestPrevDate ? allPrevBars.filter(function (b) { return b.dateStr === latestPrevDate; }) : [];
-  const prevClose = prevBars.length > 0 ? prevBars[prevBars.length - 1].c : (prevCloseMeta || todayBars[0].o);
+  const prevClose = (Number(prevCloseMeta) > 0)
+    ? Number(prevCloseMeta)
+    : (prevBars.length > 0 ? prevBars[prevBars.length - 1].c : todayBars[0].o);
 
   let pdh = -Infinity, pdl = Infinity;
   for (let i = 0; i < prevBars.length; i++) {
@@ -1959,13 +1967,13 @@ function computeDynamicExecCostPct_(qStock, orderNotionalInr, side, clockOpt) {
   return Number(((baseBps / 10000) * sideMult * burstMult).toFixed(6));
 }
 
-function computeRoundTripNetBeSl_(entryPx, qty, direction, qStock, exitLegsOpt) {
+function computeRoundTripNetBeSl_(entryPx, qty, direction, qStock, exitLegsOpt, entryClockOpt, exitClockOpt) {
   const ep = Math.max(1, numSanitize_(entryPx, 0));
   const q = Math.max(1, Math.floor(numSanitize_(qty, 1)));
   const legs = Math.max(1, Math.floor(Number(exitLegsOpt || 1)));
   const fric = calculateZerodhaMisFriction_(direction, q, ep, ep, false, legs).total;
-  const slipIn = computeDynamicExecCostPct_(qStock, ep * q, direction === "LONG" ? "BUY" : "SELL") * ep * q;
-  const slipOut = computeDynamicExecCostPct_(qStock, ep * q, direction === "LONG" ? "SELL" : "BUY") * ep * q;
+  const slipIn = computeDynamicExecCostPct_(qStock, ep * q, direction === "LONG" ? "BUY" : "SELL", entryClockOpt || null) * ep * q;
+  const slipOut = computeDynamicExecCostPct_(qStock, ep * q, direction === "LONG" ? "SELL" : "BUY", exitClockOpt || entryClockOpt || null) * ep * q;
   const perShareBuffer = ((fric + slipIn + slipOut) / q) + Math.max(0.05, ep * 0.0003);
   return direction === "LONG" ? Number((ep + perShareBuffer).toFixed(2)) : Number((ep - perShareBuffer).toFixed(2));
 }
@@ -1989,7 +1997,7 @@ function antiRuinThrottle_(equity, peakEquity, dashCtrls, rollingPf) {
   return { tier: tier, maxLeverage: maxLev, riskMult: riskMult, maxSlots: maxSlots, paperOnly: paperOnly };
 }
 
-function sizeVolatilityParityEven_(entryPrice, slDist, riskBudgetInr, maxLeverage, equity, wideThesis, remAtrPct, isMeanRev, direction, qStock, playbookClass) {
+function sizeVolatilityParityEven_(entryPrice, slDist, riskBudgetInr, maxLeverage, equity, wideThesis, remAtrPct, isMeanRev, direction, qStock, playbookClass, clockOpt) {
   if (entryPrice < GUARDRAILS.PRICE_MIN || entryPrice > GUARDRAILS.PRICE_MAX || slDist <= 0 || riskBudgetInr <= 0) {
     return { ok: false, reason: "BOUNDS" };
   }
@@ -2012,8 +2020,8 @@ function sizeVolatilityParityEven_(entryPrice, slDist, riskBudgetInr, maxLeverag
   const t2Price = Number((dir === "LONG" ? (entryPrice + (3.0 * slDist)) : (entryPrice - (3.0 * slDist))).toFixed(2));
 
   const fricStat = calculateZerodhaMisFriction_(dir, qty, entryPrice, t1Price, false, 1);
-  const sIn = computeDynamicExecCostPct_(qStock || null, qty * entryPrice, dir === "LONG" ? "BUY" : "SELL");
-  const sOut = computeDynamicExecCostPct_(qStock || null, qty * t1Price, dir === "LONG" ? "SELL" : "BUY");
+  const sIn = computeDynamicExecCostPct_(qStock || null, qty * entryPrice, dir === "LONG" ? "BUY" : "SELL", clockOpt || null);
+  const sOut = computeDynamicExecCostPct_(qStock || null, qty * t1Price, dir === "LONG" ? "SELL" : "BUY", null);
   const dynSlipInr = (qty * entryPrice * sIn) + (qty * t1Price * sOut);
   const fricTotal = Number((fricStat.total + dynSlipInr).toFixed(2));
 
@@ -2071,7 +2079,6 @@ function evaluatePlaybooksV23_(symbol, closedBars5m, prevCloseMeta, clock, macro
   const isFno = metaInfo ? Boolean(metaInfo.isFno) : true;
   const bars1mOpt = (metaInfo && metaInfo.bars1m) || null;
   const nearMissSink = (metaInfo && Array.isArray(metaInfo.nearMisses)) ? metaInfo.nearMisses : null;
-  const corrMult = (metaInfo && Number.isFinite(metaInfo.corrRiskMult)) ? metaInfo.corrRiskMult : 1.0;
 
   const openPeers = (metaInfo && Array.isArray(metaInfo.openPeers)) ? metaInfo.openPeers : [];
   const openLongSyms = (metaInfo && Array.isArray(metaInfo.openLongSyms))
@@ -2115,7 +2122,6 @@ function evaluatePlaybooksV23_(symbol, closedBars5m, prevCloseMeta, clock, macro
   const p0Raw = (metaInfo && metaInfo.p0State) || (dashCtrls && dashCtrls.p0State) || null;
   const p0State = (p0Raw && p0Raw.date === clock.dateStr) ? p0Raw : null;
   const p0AvoidPenalty = (p0State && Array.isArray(p0State.avoid_sectors) && p0State.avoid_sectors.indexOf(info.sector) !== -1) ? -10 : 0;
-  const euRiskScale = (p0State && p0State.eu_spillover_risk === "HIGH") ? 0.75 : 1.0;
 
   const tdBars = ind.todayBars || [];
   const pullbackVolContract = tdBars.length >= 3 &&
@@ -2261,9 +2267,11 @@ function evaluatePlaybooksV23_(symbol, closedBars5m, prevCloseMeta, clock, macro
 
     const equitySnap = Number((throttle ? throttle.equity : STARTING_CAPITAL_INR) || STARTING_CAPITAL_INR);
     const defaultRisk = Math.round(equitySnap * GUARDRAILS.RISK_PCT_BASE);
-    const rawEffRisk = (gateState.grossRisk || defaultRisk) * (throttle ? throttle.riskMult : 1) * macroMult * euRiskScale * corrMult * basisRiskMult;
-    const effRisk = Math.max(GUARDRAILS.RISK_FLOOR_INR, Math.min(GUARDRAILS.RISK_CAP_INR, Math.round(rawEffRisk)));
-    const sized = sizeVolatilityParityEven_(cmp, slDist, effRisk, throttle ? throttle.maxLeverage : 5, equitySnap, Boolean(wideThesis), remAtrPct, Boolean(isMeanRev), direction, qStock, playbookClass);
+    const basePreEvent = Number(gateState.baseGrossRisk || gateState.grossRisk || defaultRisk);
+    const normalClampedRisk = Math.max(GUARDRAILS.RISK_FLOOR_INR, Math.min(GUARDRAILS.RISK_CAP_INR, Math.round(basePreEvent * macroMult * basisRiskMult)));
+    const scaleFactor = (throttle && Number.isFinite(throttle.riskMult) ? Number(throttle.riskMult) : 1.0) * (Number.isFinite(gateState.eventRiskMult) ? Number(gateState.eventRiskMult) : 1.0);
+    const effRisk = scaleFactor < 0.999 ? Math.max(GUARDRAILS.RISK_THROTTLED_FLOOR_INR, Math.round(normalClampedRisk * scaleFactor)) : normalClampedRisk;
+    const sized = sizeVolatilityParityEven_(cmp, slDist, effRisk, throttle ? throttle.maxLeverage : 5, equitySnap, Boolean(wideThesis), remAtrPct, Boolean(isMeanRev), direction, qStock, playbookClass, clock);
     if (!sized.ok) return;
 
     candidates.push({
@@ -2463,6 +2471,9 @@ function evaluateApexExitStep_(ticket, liveCmp, closed5mBars, prev1mBar, atr5m, 
     }
   }
 
+  const entryClkForSlip = (wmState && wmState.filledSec)
+    ? { hhmm: getIstClock_(new Date(Number(wmState.filledSec) * 1000)).hhmm }
+    : (clock || null);
   if (isPlaybookA) {
     // PLAYBOOK A (Catalyst / TIER_1): 35m fast failure cut -> Uncapped runner to pre-CAS close
     const catFail = STRATEGY_CONTRACT.exits.fast_failure_catalyst;
@@ -2472,7 +2483,7 @@ function evaluateApexExitStep_(ticket, liveCmp, closed5mBars, prev1mBar, atr5m, 
     if (peakR >= GUARDRAILS.RISK_BE_TRIGGER_R) {
       if (wmState) wmState.hitShield = true;
       nextState = "CHANDELIER";
-      const netBeSlA = computeRoundTripNetBeSl_(entry, ticket.qty, ticket.direction, qStockWm, 1);
+      const netBeSlA = computeRoundTripNetBeSl_(entry, ticket.qty, ticket.direction, qStockWm, 1, entryClkForSlip, clock);
       const atrTrailA = atr5m > 0
         ? (ticket.direction === "LONG" ? Number((peakFav - (2.6 * atr5m)).toFixed(2)) : Number((peakFav + (2.6 * atr5m)).toFixed(2)))
         : netBeSlA;
@@ -2504,14 +2515,14 @@ function evaluateApexExitStep_(ticket, liveCmp, closed5mBars, prev1mBar, atr5m, 
     if (peakR >= GUARDRAILS.RISK_BE_TRIGGER_R) {
       if (wmState) wmState.hitShield = true;
       if (!t1LockedNow) nextState = "TRUE_NET_BE";
-      const netBeSlShield = computeRoundTripNetBeSl_(entry, ticket.qty, ticket.direction, qStockWm, 1);
+      const netBeSlShield = computeRoundTripNetBeSl_(entry, ticket.qty, ticket.direction, qStockWm, 1, entryClkForSlip, clock);
       nextSl = ticket.direction === "LONG" ? Math.max(nextSl, netBeSlShield) : Math.min(nextSl, netBeSlShield);
     }
 
     if (t1LockedNow) {
       if (wmState) { wmState.t1Booked = true; wmState.hitShield = true; }
       nextState = "T1_LOCK_AND_TRAIL";
-      const netBeT1 = computeRoundTripNetBeSl_(entry, ticket.qty, ticket.direction, qStockWm, 1);
+      const netBeT1 = computeRoundTripNetBeSl_(entry, ticket.qty, ticket.direction, qStockWm, 1, entryClkForSlip, clock);
       const lockDist = Number(GUARDRAILS.T1_LOCK_SL_R || 1.20) * rDist;
       const lockSl = ticket.direction === "LONG"
         ? Number((entry + lockDist).toFixed(2))
@@ -2566,7 +2577,7 @@ function callGeminiPersona_(personaId, promptText, isHeavy, maxTokensOverride) {
   if (rpdState.date !== quotaDay) { rpdState.date = quotaDay; rpdState.counts = {}; }
 
   const ladder = isHeavy
-    ? ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"]
+    ? ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-4-hydrogen"]
     : ["gemini-3.6-flash", "gemini-3.8-flash"];
 
   const defaultTok = personaId === "P0B_THESIS" ? 2400 : (personaId === "P0B_MIDDAY" ? 1400 : (isHeavy ? 1800 : 800));
@@ -3353,7 +3364,7 @@ function masterHeartbeat1m_(isManual, forceScan, opts) {
 
     // PHASE 1B_SCAN: Full 5m scan & entry evaluation ONLY within 42s wall-clock budget and when not flatten/sleep/audit
     const withinBudget = (Date.now() - tickStartMs) < (GUARDRAILS.TICK_WALL_CLOCK_BUDGET_MS || 42000);
-    const needFullScan = withinBudget && !forceFlattenPre && !dueAudit && (is5mMark || dueGap0913 || dueGap0916 || dueP0BMidday);
+    const needFullScan = withinBudget && !forceFlattenPre && !dueAudit && (is5mMark || dueGap0913 || dueGap0916);
     if (!needFullScan || !ss) return;
 
     const thesisSymPack = collectThesisTickersAndOverrides_(ss);
@@ -3361,9 +3372,16 @@ function masterHeartbeat1m_(isManual, forceScan, opts) {
     secMap = fetchNseSecListSingleKey_(ss, cache, quantCachePack);
     const foBan = fetchNseFoBanSet_(cache, quantCachePack);
 
-    const tvUniverse = fetchTradingViewTop50_(secMap, cache);
+    const cacheSymsList = Object.keys(quantCachePack.stocksBySymbol || {});
+    const tvUniverse = fetchTradingViewTop50_(secMap, cache, cacheSymsList);
     const activeSymsNow = collectActiveTicketSymbols_(ss);
-    const extraTickers = uniqueArray_(satSyms.concat(thesisSymPack.allTickers));
+    const basketSyms = [];
+    for (let di = 0; di < NSE_SECTOR_DEFS.length; di++) {
+      if (!NSE_SECTOR_DEFS[di].ticker && Array.isArray(NSE_SECTOR_DEFS[di].stocks)) {
+        for (let bi = 0; bi < NSE_SECTOR_DEFS[di].stocks.length; bi++) basketSyms.push(NSE_SECTOR_DEFS[di].stocks[bi]);
+      }
+    }
+    const extraTickers = uniqueArray_(satSyms.concat(thesisSymPack.allTickers, basketSyms));
     const symbolsToTrack = collectTrackedSymbols_(activeSymsNow, true, tvUniverse, extraTickers);
     const macroList = ["^NSEI", "^NSEMDCP50", "^INDIAVIX", "ES=F", "NQ=F", "BZ=F", "DX-Y.NYB", "^TNX", "INR=X", "^GDAXI", "^FTSE"]
       .concat(NSE_SECTOR_DEFS.map(function (s) { return s.ticker; }).filter(Boolean));
@@ -3963,7 +3981,7 @@ function handleP1DecisionCommit_(ss, p1Pkg, gate, clock, ticketSh, ticketCol, wm
       verdict = "ABORT_EXEC"; flagsStr = "POST_SL_BOUNDS"; reason = "Aborted: post-drift SL% " + (slPctPost * 100).toFixed(2) + "% out of bounds";
     } else {
       const effBudget = Number(setup.riskBudgetInr || Math.round(STARTING_CAPITAL_INR * GUARDRAILS.RISK_PCT_SELECTIVE)) * Number(dec.sizeMult || 1.0);
-      const reSized = sizeVolatilityParityEven_(execFillPx, slDistPost, effBudget, levUsed, setup.equitySnapshot || STARTING_CAPITAL_INR, Boolean(setup.wideThesis), Number(setup.remAtrPct || 0), Boolean(setup.isMeanRev), setup.direction, qStockCommit, pbClass);
+      const reSized = sizeVolatilityParityEven_(execFillPx, slDistPost, effBudget, levUsed, setup.equitySnapshot || STARTING_CAPITAL_INR, Boolean(setup.wideThesis), Number(setup.remAtrPct || 0), Boolean(setup.isMeanRev), setup.direction, qStockCommit, pbClass, clock);
       if (!reSized.ok || reSized.qty < GUARDRAILS.MIN_EVEN_QTY) {
         verdict = "ABORT_EXEC"; flagsStr = "ABSTAIN_SMALL_QTY"; reason = "Aborted: post-fill size invalid (" + (reSized.reason || "QTY") + ")";
       } else {
@@ -4156,7 +4174,7 @@ function batchReadCoreTabs_(ss) {
   if (!dash || !tickSh || !ledSh) throw new Error("CORE_TAB_MISSING");
   if (typeof Sheets !== "undefined" && Sheets.Spreadsheets && Sheets.Spreadsheets.Values) {
     try {
-      const ranges = [SHEET_NAMES.DASHBOARD + "!A5:M5", SHEET_NAMES.TICKETS + "!A4:U", SHEET_NAMES.LEDGER + "!A4:AC"];
+      const ranges = [SHEET_NAMES.DASHBOARD + "!A5:M5", SHEET_NAMES.TICKETS + "!A4:U", SHEET_NAMES.LEDGER + "!A4:AI"];
       const thSh = ss.getSheetByName(SHEET_NAMES.THESIS);
       if (thSh) ranges.push(SHEET_NAMES.THESIS + "!A10:H10");
       const res = Sheets.Spreadsheets.Values.batchGet(ss.getId(), { ranges: ranges, valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "FORMATTED_STRING" });
@@ -4168,7 +4186,7 @@ function batchReadCoreTabs_(ss) {
   const thShFb = ss.getSheetByName(SHEET_NAMES.THESIS);
   if (thShFb) bindSchema_(SHEET_NAMES.THESIS, thShFb.getRange("A10:H10").getValues()[0]);
   const tAll = tickSh.getRange(4, 1, Math.max(1, tickSh.getLastRow() - 3), Math.max(21, tickSh.getLastColumn())).getValues();
-  const lAll = ledSh.getRange(4, 1, Math.max(1, ledSh.getLastRow() - 3), Math.max(29, ledSh.getLastColumn())).getValues();
+  const lAll = ledSh.getRange(4, 1, Math.max(1, ledSh.getLastRow() - 3), Math.max(35, ledSh.getLastColumn())).getValues();
   return { dashRow5: dash.getRange("A5:M5").getValues()[0], ticketsHdr: tAll[0], ticketRows: tAll.slice(1), ledgerHdr: lAll[0], ledgerRows: lAll.slice(1) };
 }
 
@@ -4350,7 +4368,9 @@ function simulateDeterministicCounterfactual_(direction, entry, sl, tgt, bars, o
   const rDist = Math.max(fillPx * GUARDRAILS.SL_MIN_PCT, Math.abs(fillPx - sl));
   const riskBase = Math.round(STARTING_CAPITAL_INR * GUARDRAILS.RISK_PCT_TREND);
   const pbClass = o.isCatalyst ? "PB_A_CATALYST" : "PB_B_TECH";
-  const sized = sizeVolatilityParityEven_(fillPx, rDist, riskBase, 5, STARTING_CAPITAL_INR, Boolean(o.wideThesis), 2.5, Boolean(o.wideThesis), direction, o.qStock || null, pbClass);
+  const firstMinIst = Number(bars[0].minutesIst != null ? bars[0].minutesIst : 600);
+  let entryClock = { hhmm: (Math.floor(firstMinIst / 60) * 100) + (firstMinIst % 60) };
+  const sized = sizeVolatilityParityEven_(fillPx, rDist, riskBase, 5, STARTING_CAPITAL_INR, Boolean(o.wideThesis), 2.5, Boolean(o.wideThesis), direction, o.qStock || null, pbClass, entryClock);
   const qty = sized.ok ? sized.qty : Math.max(GUARDRAILS.MIN_EVEN_QTY, Math.floor((riskBase / rDist) / 2) * 2);
   const effSl = Number((direction === "LONG" ? (fillPx - rDist) : (fillPx + rDist)).toFixed(2));
   const effT1 = sized.ok ? sized.t1Price : Number((direction === "LONG" ? (fillPx + (GUARDRAILS.T1_TARGET_R * rDist)) : (fillPx - (GUARDRAILS.T1_TARGET_R * rDist))).toFixed(2));
@@ -4368,12 +4388,12 @@ function simulateDeterministicCounterfactual_(direction, entry, sl, tgt, bars, o
   };
 
   let exitPx = Number(bars[bars.length - 1].c || fillPx), exitReason = "EOD_CLOSE";
-  let entryClock = { hhmm: 1000 };
+  let exitClock = entryClock;
   for (let i = 0; i < bars.length; i++) {
     const b = bars[i];
     const mIst = Number(b.minutesIst != null ? b.minutesIst : 600);
     const barHhmm = (Math.floor(mIst / 60) * 100) + (mIst % 60);
-    if (i === 0) entryClock = { hhmm: barHhmm };
+    exitClock = { hhmm: barHhmm };
     const barClock = { dateStr: b.dateStr || startDate, hhmm: barHhmm, totalMinutes: mIst, epochSec: Number(b.ts || (startSec + (i * 300))) };
     const closedSlice = bars.slice(0, i + 1);
     const atrEst = closedSlice.length >= 14 ? computeGapFreeAtr5m_(closedSlice, 14) : (b.c * 0.004);
@@ -4393,7 +4413,7 @@ function simulateDeterministicCounterfactual_(direction, entry, sl, tgt, bars, o
   const gross = (direction === "LONG" ? (exitPx - fillPx) : (fillPx - exitPx)) * qty;
   const fricStat = calculateZerodhaMisFriction_(direction, qty, fillPx, exitPx, false, 1);
   const sIn = computeDynamicExecCostPct_(o.qStock || null, qty * fillPx, direction === "LONG" ? "BUY" : "SELL", entryClock);
-  const sOut = computeDynamicExecCostPct_(o.qStock || null, qty * exitPx, direction === "LONG" ? "SELL" : "BUY", entryClock);
+  const sOut = computeDynamicExecCostPct_(o.qStock || null, qty * exitPx, direction === "LONG" ? "SELL" : "BUY", exitClock);
   const dynSlip = (qty * fillPx * sIn) + (qty * exitPx * sOut);
   return { netPnl: Number((gross - fricStat.total - dynSlip).toFixed(2)), qty: qty, exitPx: exitPx, fillPx: fillPx, exitReason: exitReason };
 }
@@ -4622,7 +4642,7 @@ if (typeof module !== "undefined" && module.exports) {
     summarizeDayLedgerStats_: summarizeDayLedgerStats_, computeRollingPf_: computeRollingPf_,
     ymd_: ymd_, normalizeIstStampStr_: normalizeIstStampStr_, safeSetCellValue_: safeSetCellValue_,
     parseIstStampEpochSec_: parseIstStampEpochSec_, batchReadCoreTabs_: batchReadCoreTabs_,
-    batchFetchYahoo5m5d_: batchFetchYahoo5m5d_, fetchFreshLiveQuoteSingle_: fetchFreshLiveQuoteSingle_,
+    batchFetchYahoo5m5d_: batchFetchYahoo5m5d_, fetchFreshLiveQuoteSingle_: fetchFreshLiveQuoteSingle_, fetchTradingViewTop50_: fetchTradingViewTop50_,
     fetchNseFiiParticipantOi_: fetchNseFiiParticipantOi_, fetchNseFoBanSet_: fetchNseFoBanSet_,
     fetchNseSecListSingleKey_: fetchNseSecListSingleKey_, collectThesisTickersAndOverrides_: collectThesisTickersAndOverrides_,
     collectTrackedSymbols_: collectTrackedSymbols_, updateMatrixGrid_: updateMatrixGrid_,

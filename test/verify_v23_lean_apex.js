@@ -231,11 +231,11 @@ function build5mBars(dateStr, basePx, fn, count, prevDayDate, prevBasePx) {
 }
 
 function runAll() {
-  console.log("=== v23.0 LEAN-APEX VERIFICATION SUITE ===");
+  console.log("=== v24.0 APEX-PRIME VERIFICATION SUITE ===");
 
   // TEST 1: Lean 7-Tab Contract & Zero Bloat Verification
   engine.runPreflightSuite_();
-  assert.strictEqual(engine.ENGINE_VERSION, "v23.0-LEAN-APEX");
+  assert.strictEqual(engine.ENGINE_VERSION, "v24.0-APEX-PRIME");
   assert.strictEqual(Object.keys(contract.TAB_SCHEMAS).length, 7);
   assert.strictEqual(engine.scoreMetaAndBetaV22_, undefined, "Dead Meta-L2 must be removed");
   assert.strictEqual(engine.logShadowP3Event_, undefined, "Dead Shadow P3 must be removed");
@@ -869,7 +869,97 @@ function runAll() {
   }
   console.log("[PASS] Test 23: Cross-language Golden Parity across all 15 Python<->GAS fixtures (<= Rs 0.05) verified.");
 
-  console.log("\nALL 23 v24.0 APEX-PRIME SUITES PASSED (0 FAILURES).");
+  // TEST 24: Pre-Deploy Hotfix Regression (Non-5m 1m Heartbeat, 35-col BatchRead, Official prevCloseMeta, TV Interleave, Throttled Risk < 650, Empty G5)
+  const hfEnv = installMockEnv({ engineMode: "AUTO_LIVE", initialProps: { GEMINI_API_KEYS: "AIzaHotfixKey" } });
+  try {
+    // 24A: Non-5m minute (:32) with active open ticket must NOT throw ReferenceError on removed dueP0BMidday
+    const tSh = hfEnv.ss.getSheetByName("Active_Trade_Tickets");
+    const tCol = contract.bindSchema_("Active_Trade_Tickets", tSh.getRange(4, 1, 1, 21).getValues()[0]);
+    const tRow = new Array(21).fill("");
+    tRow[tCol.Trade_ID] = "20261201_LT_LONG_032"; tRow[tCol.Date_Issued] = "2026-12-01 09:45:00"; tRow[tCol.Symbol] = "LT";
+    tRow[tCol.Direction] = "LONG"; tRow[tCol.Playbook] = "E1_ORB_DRIVE"; tRow[tCol.Entry_Trigger] = 4100; tRow[tCol.Entry_Price] = 4100;
+    tRow[tCol.Live_CMP] = 4110; tRow[tCol.Stop_Loss] = 4060; tRow[tCol.Target_1] = 4174; tRow[tCol.Qty] = 10; tRow[tCol.Status] = "ACTIVE_LIVE"; tRow[tCol.Exit_State] = "BREATHE";
+    tSh.getRange(5, 1, 1, 21).setValues([tRow]);
+    hfEnv.props.setProperty("V21_SYS_STATE", JSON.stringify({ date: "2026-12-01", openCount: 1, usedSymbols: { LT: 1 }, cooldownMap: {}, stoppedOnce: {} }));
+    hfEnv.setHttpRouter(url => {
+      if (url.includes("generativelanguage")) {
+        const mMatch = url.match(/models\/([^:]+):/);
+        return { code: 200, body: JSON.stringify({ modelSeen: mMatch[1], candidates: [{ content: { parts: [{ text: '{"session_bias":"NEUTRAL","cards":[]}' }] } }] }) };
+      }
+      return { code: 200, body: JSON.stringify({ chart: { result: [{ timestamp: [1796184900], meta: { regularMarketPrice: 4112, regularMarketPreviousClose: 4100 }, indicators: { quote: [{ open: [4100], high: [4115], low: [4098], close: [4112], volume: [50000] }] } }] } }) };
+    });
+    engine.masterHeartbeat1m_(false, false, { nowDate: new Date("2026-12-01T10:32:00+05:30") });
+
+    // 24B: batchReadCoreTabs_ preserves all 35 ledger columns (AD:AI) & G5 handles empty AD range
+    engine.rewireDashboardSection2B_(hfEnv.ss);
+    const g5Formula = String(hfEnv.ss.getSheetByName("Portfolio_Dashboard").getRange("G5").getValue());
+    assert(g5Formula.includes("COUNTIF(Audited_Ledger_and_Friction!AD5:AD2000,\"<>\")=0,0"), "Empty G5 must return 0 instead of COUNTA(#N/A)=1");
+    const coreRead = engine.batchReadCoreTabs_(hfEnv.ss);
+    assert.strictEqual(coreRead.ledgerHdr.length, 35, "batchReadCoreTabs_ must return all 35 ledger cols");
+    assert.strictEqual(coreRead.ledgerHdr[34], "Intended_1R_Rs");
+
+    // 24C: Official prevCloseMeta overrides truncated prior 5m bar close
+    const barsTrunc = build5mBars("2026-12-01", 1015, (i, m, op) => ({ o: op, h: op + 2, l: op - 1, c: op + 1, v: 50000 }), 4, "2026-11-30", 995);
+    const primOff = engine.computeOhlcv5mPrimitives_(barsTrunc, "2026-12-01", 1005.5, 810, 2.5);
+    assert.strictEqual(primOff.prevClose, 1005.5, "Official Bhavcopy prevCloseMeta must override truncated Yahoo prev5m close (995)");
+
+    // 24D: TradingView scan interleaves Gainers & Losers + filters to universe when >=40 syms provided
+    let sentTickersCount = 0;
+    hfEnv.setHttpRouter((url, opts) => {
+      if (url.includes("scanner.tradingview.com")) {
+        const pl = JSON.parse(opts.payload);
+        sentTickersCount = pl.symbols.tickers.length;
+        const isAsc = pl.sort.sortOrder === "asc";
+        const rows = [];
+        for (let k = 0; k < 15; k++) {
+          rows.push({ s: "NSE:" + (isAsc ? "SH" : "LG") + k, d: [(isAsc ? "SH" : "LG") + k, 500, isAsc ? -2.0 : 2.0, 12, 1.5, "Technology Services", "IT", 5e11, 100000] });
+        }
+        return { code: 200, body: JSON.stringify({ data: rows }) };
+      }
+      return { code: 200, body: "{}" };
+    });
+    const univ45 = [];
+    for (let u = 0; u < 45; u++) univ45.push("U" + u);
+    const tvInter = engine.fetchTradingViewTop50_(null, null, univ45);
+    assert.strictEqual(sentTickersCount, 45, "fetchTradingViewTop50_ must restrict scan tickers to >=40 cached universe symbols");
+    assert.strictEqual(tvInter[0].symbol, "LG0");
+    assert.strictEqual(tvInter[1].symbol, "SH0");
+    assert.strictEqual(tvInter[2].symbol, "LG1");
+    assert.strictEqual(tvInter[3].symbol, "SH1");
+
+    // 24E: DRAWDOWN_3X + CONSERVATIVE_HALF_SIZE & MACRO_EVENT reduce risk below Rs 650 (down to Rs 350 floor)
+    const gMacro = engine.evaluatePredictabilityShield_(
+      { dateStr: "2026-12-04", hhmm: 1045, totalMinutes: 645 },
+      { price: 25820, prevClose: 25600, officialPrevClose: 25600, bars: grindBars }, null,
+      { price: 16, prevClose: 16 }, { bSec: 0.78, spreadPct: 1.0 },
+      { netPnl: 0, openMtm: 0, consecutiveLosses: 0, totalEntriesToday: 0, totalEntriesMonth: 0, liveEquity: 100000 },
+      { date: "2026-12-04", regime: "TREND_FULL", consecUp: 0 }
+    );
+    assert.strictEqual(gMacro.grossRisk, 475, "RBI_MPC 0.50x event must halve Rs 950 -> Rs 475 (not floored at 650)");
+
+    const ddThrot = engine.antiRuinThrottle_(96000, 100000, { leverageCap: "5X_MAX", engineMode: "CONSERVATIVE_HALF_SIZE" }, 1.2);
+    ddThrot.equity = 96000;
+    const sigDd = engine.evaluatePlaybooksV23_("INFY", longOrbBars, 1000, { dateStr: "2026-12-01", hhmm: 945, totalMinutes: 585 }, baseMacro, secMock, baseGate, ddThrot, 3.5, null, null, "NONE", { sector: "IT", industry: "IT_SERVICES", mcapCr: 750000, isFno: true, qStock: { avgTradeSizeZ: 1.8, advInr: 6e9 } }, null);
+    assert(sigDd && sigDd.riskBudgetInr === 350, "DRAWDOWN_3X(0.6)*HALF(0.5)=0.30x on 950 (=285) must hit 350 throttled floor, got " + (sigDd && sigDd.riskBudgetInr));
+
+    // 24F: Heavy P0B ladder puts fast Flash first before gemini-4-hydrogen
+    const heavyModelsSeen = [];
+    hfEnv.setHttpRouter(url => {
+      if (url.includes("generativelanguage")) {
+        const mm = url.match(/models\/([^:]+):/);
+        heavyModelsSeen.push(mm[1]);
+        return { code: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"session_bias":"NEUTRAL","cards":[]}' }] } }] }) };
+      }
+      return { code: 200, body: "{}" };
+    });
+    engine.callGeminiPersona_("P0B_THESIS", "p0b test", true, 2400);
+    assert.strictEqual(heavyModelsSeen[0], "gemini-3.8-flash", "Heavy P0B must try Flash first ahead of gemini-4-hydrogen");
+  } finally {
+    hfEnv.restore();
+  }
+  console.log("[PASS] Test 24: Pre-deploy hotfix items (non-5m 1m tick, 35-col ledger, T-1 prevClose, TV L/S interleave, throttled risk <650, Flash-first P0B) verified.");
+
+  console.log("\nALL 24 v24.0 APEX-PRIME SUITES PASSED (0 FAILURES).");
 }
 
 runAll();

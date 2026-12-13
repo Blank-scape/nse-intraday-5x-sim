@@ -198,7 +198,7 @@
     "step1_lock_trigger_r": 1.00,
     "step1_lock_sl_r": -0.25,
     "true_net_be_trigger_r": 1.20,
-    "require_5m_close_for_trail": true,
+    "require_5m_close_for_trail": false,
     "t1_mode": "LOCK_AND_TRAIL",
     "t1_lock_sl_r": 1.20,
     "t1_chandelier_atr_mult": 2.0,
