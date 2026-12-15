@@ -1,12 +1,12 @@
 {
-  "generated_ist": "2026-12-15 13:07:38",
+  "generated_ist": "2026-12-15 19:02:34",
   "contract_schema_version": "24.1.0",
-  "cache_as_of_date": "2026-12-15",
+  "cache_as_of_date": "2026-12-16",
   "nse_txn_pct": 3.07e-05,
   "slippage_mode": "ADV_TIERED_BPS",
   "archive": {
     "exists": true,
-    "rows_total": 35784,
+    "rows_total": 37800,
     "dates_count": 7,
     "symbols_count": 72
   },
