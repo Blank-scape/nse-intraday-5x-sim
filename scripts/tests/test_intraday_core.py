@@ -631,6 +631,21 @@ def test_v24_1_timings_multiholiday_nudge_and_shield():
     assert g_exit2["regime"] in ("SELECTIVE_ROTATION", "TREND_FULL")
 
 
+def test_sec_list_mixed_case_header_parser(monkeypatch):
+    from quant_factory import fetch_sec_list_bands
+
+    class FakeResp:
+        status_code = 200
+        text = 'Symbol,Series,Security Name,Band,Remarks\nWIPRO,EQ,WIPRO LTD,NO BAND,"-"\nCUPID,EQ,CUPID LTD,20,"-"\nFOO,BE,FOO,5,"-"\n'
+
+    class FakeSess:
+        def get(self, url, timeout=15):
+            return FakeResp()
+
+    res = fetch_sec_list_bands(FakeSess(), active_syms={"WIPRO", "CUPID"})
+    assert res == {"WIPRO": "NO BAND", "CUPID": "20"}
+
+
 
 
 

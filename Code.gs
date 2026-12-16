@@ -1282,15 +1282,16 @@ function fetchTradingViewTop50_(secMap, cache, universeSymsOpt) {
   ];
   for (let s = 0; s < specs.length; s++) {
     try {
+      const tvFilters = [
+        { left: "exchange", operation: "equal", right: "NSE" },
+        { left: "close", operation: "in_range", right: [GUARDRAILS.PRICE_MIN, GUARDRAILS.PRICE_MAX] },
+        { left: "change", operation: "in_range", right: [specs[s].minChg, specs[s].maxChg] }
+      ];
+      if (tvTickersFilter.length === 0) {
+        tvFilters.push({ left: "market_cap_basic", operation: "greater", right: GUARDRAILS.MIN_MCAP_LONG_CR * 1e7 });
+      }
       const body = {
-        filter: [
-          { left: "exchange", operation: "equal", right: "NSE" },
-          { left: "market_cap_basic", operation: "greater", right: GUARDRAILS.MIN_MCAP_LONG_CR * 1e7 },
-          { left: "close", operation: "in_range", right: [GUARDRAILS.PRICE_MIN, GUARDRAILS.PRICE_MAX] },
-          { left: "Value.Traded", operation: "greater", right: GUARDRAILS.MIN_TURNOVER_CR * 1e7 },
-          { left: "change", operation: "in_range", right: [specs[s].minChg, specs[s].maxChg] },
-          { left: "relative_volume_10d_calc", operation: "greater", right: 1.15 }
-        ],
+        filter: tvFilters,
         options: { lang: "en" }, markets: ["india"],
         symbols: tvTickersFilter.length > 0
           ? { tickers: tvTickersFilter }
@@ -4440,15 +4441,14 @@ function collectTrackedSymbols_(activeSyms, isFull, tvUniverse, extraTickers) {
         const qualifies = Math.abs(Number(t.chgPct || 0)) >= minAbsChg || Number(t.relVol || 0) >= minRvol;
         if (qualifies && syms.indexOf(t.symbol) === -1) { syms.push(t.symbol); tvAdded++; }
       }
-      if (tvAdded === 0) {
-        for (let i = 0; i < Math.min(tvUniverse.length, maxTv); i++) {
-          const s = tvUniverse[i] && tvUniverse[i].symbol;
-          if (s && syms.indexOf(s) === -1) syms.push(s);
-        }
+      for (let i = 0; i < tvUniverse.length && tvAdded < maxTv; i++) {
+        const s = tvUniverse[i] && tvUniverse[i].symbol;
+        if (s && syms.indexOf(s) === -1) { syms.push(s); tvAdded++; }
       }
-    } else {
-      for (let i = 0; i < Math.min(DEFAULT_FALLBACK_SEEDS.length, maxTv); i++) {
-        if (syms.indexOf(DEFAULT_FALLBACK_SEEDS[i]) === -1) syms.push(DEFAULT_FALLBACK_SEEDS[i]);
+    }
+    if (tvAdded < maxTv) {
+      for (let i = 0; i < DEFAULT_FALLBACK_SEEDS.length && syms.length < (maxTv + (extraTickers ? extraTickers.length : 0)); i++) {
+        if (syms.indexOf(DEFAULT_FALLBACK_SEEDS[i]) === -1) { syms.push(DEFAULT_FALLBACK_SEEDS[i]); tvAdded++; if (tvAdded >= maxTv) break; }
       }
     }
   }

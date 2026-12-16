@@ -1159,7 +1159,45 @@ function runAll() {
   }
   console.log("[PASS] Test 26: v24.1 timings, multi-holiday shift, odd stop nudge, E2/E3 off, flash freeze, 42->52 shield, initSl 1m, idle cutoff & P0B materiality verified.");
 
-  console.log("\nALL 26 v24.1 APEX-PRIME SUITES PASSED (0 FAILURES).");
+  // === TEST 27: Morning TradingView Starvation Fix & Narrow-Scan Seed Padding ===
+  const tvEnv27 = installMockEnv({ engineMode: "AUTO_LIVE" });
+  try {
+    const capturedFilters = [];
+    tvEnv27.setHttpRouter((url, opts) => {
+      if (url.includes("scanner.tradingview.com")) {
+        const pl = JSON.parse(opts.payload);
+        capturedFilters.push(pl.filter || []);
+        const isAsc = pl.sort && pl.sort.sortOrder === "asc";
+        return {
+          code: 200,
+          body: JSON.stringify({
+            data: isAsc
+              ? [{ s: "NSE:WIPRO", d: ["WIPRO", 190, -2.1, 5.2, 0.22, "Technology Services", "IT", 2.9e12, 100000] }]
+              : [{ s: "NSE:LT", d: ["LT", 4310, 1.3, 64.0, 0.45, "Producer Manufacturing", "CAP_GOODS", 5.9e12, 100000] }]
+          })
+        };
+      }
+      return { code: 200, body: "{}" };
+    });
+    const univ45b = [];
+    for (let i = 0; i < 45; i++) univ45b.push(i === 0 ? "WIPRO" : (i === 1 ? "LT" : "S" + i));
+    const tv27 = engine.fetchTradingViewTop50_({ WIPRO: "NO BAND", LT: "NO BAND" }, null, univ45b);
+    assert.strictEqual(tv27.length, 2);
+    capturedFilters.forEach(flt => {
+      const lefts = flt.map(f => f.left);
+      assert(!lefts.includes("relative_volume_10d_calc"), "TV scan must NOT filter on cumulative full-day relative_volume_10d_calc");
+      assert(!lefts.includes("Value.Traded"), "TV scan must NOT filter on cumulative Value.Traded when universe is already ADV-filtered");
+      assert(!lefts.includes("market_cap_basic"), "TV scan must NOT re-filter market_cap_basic when using Quant_Daily_Cache >=40 tickers");
+    });
+    const tracked27 = engine.collectTrackedSymbols_([], true, [{ symbol: "SIEMENS", chgPct: 1.4, relVol: 1.77 }], ["LT"]);
+    assert(tracked27.length >= 25, "Narrow TV result (1 stock) must pad with DEFAULT_FALLBACK_SEEDS, got " + tracked27.length);
+    assert(tracked27.includes("SIEMENS") && tracked27.includes("WIPRO"));
+  } finally {
+    tvEnv27.restore();
+  }
+  console.log("[PASS] Test 27: Morning TV filter fix (no relVol/Value.Traded cutoff) & fallback padding verified.");
+
+  console.log("\nALL 27 v24.1 APEX-PRIME SUITES PASSED (0 FAILURES).");
 }
 
 runAll();

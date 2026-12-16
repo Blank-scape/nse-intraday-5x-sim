@@ -416,14 +416,15 @@ def fetch_sec_list_bands(s: requests.Session, active_syms: Optional[set[str]] = 
     """Offload NSE sec_list.csv price-band whitelist into Quant_Daily_Cache (compact active subset)."""
     try:
         r = s.get("https://nsearchives.nseindia.com/content/equities/sec_list.csv", timeout=15)
-        if r.status_code != 200 or "SYMBOL" not in r.text[:250]:
+        if r.status_code != 200 or "SYMBOL" not in r.text[:250].upper():
             return {}
         out: Dict[str, str] = {}
         for row in csv.DictReader(io.StringIO(r.text)):
-            sym = str(row.get("Symbol", row.get("SYMBOL", ""))).strip().upper()
-            series = str(row.get("Series", row.get("SERIES", ""))).strip().upper()
-            band = str(row.get("Band", row.get("BAND", ""))).strip().upper().replace("%", "").strip()
-            rem = str(row.get("Remarks", row.get("REMARKS", ""))).strip().upper()
+            norm_row = {str(k or "").strip().upper(): v for k, v in row.items()}
+            sym = str(norm_row.get("SYMBOL", "")).strip().upper()
+            series = str(norm_row.get("SERIES", "")).strip().upper()
+            band = str(norm_row.get("BAND", "")).strip().upper().replace("%", "").strip()
+            rem = str(norm_row.get("REMARKS", "")).strip().upper()
             if not sym or series != "EQ" or band not in ("20", "NO BAND", "NOBAND"):
                 continue
             if re.search(r"(ASM|GSM|ESM|T2T|SURV)", rem):
