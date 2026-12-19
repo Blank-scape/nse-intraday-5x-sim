@@ -1154,6 +1154,20 @@ function runAll() {
     const f16Lbl = String(v26Env.ss.getSheetByName("Portfolio_Dashboard").getRange("F16").getValue());
     assert.strictEqual(f14Lbl, "Total Det Entries");
     assert.strictEqual(f16Lbl, "Avg Fill Latency (s)");
+
+    // Live sheet Section 2B layout sits in J15:L21 (not F:H)
+    const liveDash2B = installMockEnv({ engineMode: "AUTO_LIVE" });
+    try {
+      const ld = liveDash2B.ss.getSheetByName("Portfolio_Dashboard");
+      ld.getRange("F14").setValue("");
+      ld.getRange("J15").setValue("Entry AI Audits (P1/P2)");
+      engine.rewireDashboardSection2B_(liveDash2B.ss);
+      assert.strictEqual(String(ld.getRange("J15").getValue()), "Total Det Entries");
+      assert.strictEqual(String(ld.getRange("J17").getValue()), "Avg Fill Latency (s)");
+      assert.strictEqual(String(ld.getRange("L15").getValue()), "DET_V24");
+    } finally {
+      liveDash2B.restore();
+    }
   } finally {
     v26Env.restore();
   }

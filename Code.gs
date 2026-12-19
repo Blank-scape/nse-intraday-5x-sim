@@ -646,13 +646,24 @@ function rewireDashboardSection2B_(ss) {
         '=IFERROR(SUMPRODUCT(--(QUERY(Audited_Ledger_and_Friction!W5:AD2000,"select sum(W) where AD<>\'\' group by AD label sum(W) \'\'",0)>0))/MAX(1,G5),0)'
       ]]);
     } catch (eG5) {}
-    const vals = dash.getRange("F14:H21").getValues();
-    let startRow = -1;
-    for (let r = 0; r < vals.length; r++) {
-      const lbl = String(vals[r][0] || "");
-      if (lbl.indexOf("Entry AI Audits") !== -1 || lbl.indexOf("Total Det Entries") !== -1) { startRow = 14 + r; break; }
+    const searchSpecs = [
+      { col: 10, a1: "J14:L22" }, // Live sheet Section 2B (J:L)
+      { col: 6, a1: "F14:H22" }   // Compact/mock layout fallback (F:H)
+    ];
+    let targetCol = -1, startRow = -1;
+    for (let s = 0; s < searchSpecs.length; s++) {
+      const vals = dash.getRange(searchSpecs[s].a1).getValues();
+      for (let r = 0; r < vals.length; r++) {
+        const lbl = String(vals[r][0] || "");
+        if (lbl.indexOf("Entry AI Audits") !== -1 || lbl.indexOf("Total Det Entries") !== -1) {
+          targetCol = searchSpecs[s].col;
+          startRow = 14 + r;
+          break;
+        }
+      }
+      if (startRow > 0) break;
     }
-    if (startRow > 0) {
+    if (startRow > 0 && targetCol > 0) {
       const kpis = [
         ["Total Det Entries", '=COUNTIF(AI_Veto_Audit_Log!C2:C2000,"DET_*")+COUNTIF(AI_Veto_Audit_Log!C2:C2000,"*P1*")+COUNTIF(AI_Veto_Audit_Log!C2:C2000,"*P2*")', "DET_V24"],
         ["Avg Friction % of Gross", '=IFERROR(SUM(Audited_Ledger_and_Friction!V5:V2000)/MAX(1,SUM(Audited_Ledger_and_Friction!N5:N2000)),0)', "Cost Ratio"],
@@ -662,7 +673,7 @@ function rewireDashboardSection2B_(ss) {
         ["Short Realized Net P&L", '=IFERROR(SUMIFS(Audited_Ledger_and_Friction!W5:W2000,Audited_Ledger_and_Friction!G5:G2000,"SHORT"),0)', "Ledger"],
         ["Sessions Logged", '=MAX(0,COUNTA(Daily_Session_Journal!A2:A2000))', "Journal"]
       ];
-      dash.getRange(startRow, 6, kpis.length, 3).setValues(kpis);
+      dash.getRange(startRow, targetCol, kpis.length, 3).setValues(kpis);
     }
     try {
       const modeRule = SpreadsheetApp.newDataValidation().requireValueInList(UI_ENUMS.ENGINE_MODE, true).build();

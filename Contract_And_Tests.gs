@@ -1,4 +1,4 @@
-﻿/**
+/**
  * ============================================================================
  * CONTRACT, SCHEMA BINDER, SAFE CACHE & V8 PREFLIGHT SUITE (v24.0 APEX-PRIME)
  * Pure Apps Script V8 + Node.js compatible (zero I/O unit verification)

@@ -1,0 +1,5 @@
+# Ignore everything by default; push only Apps Script files
+**/**
+!appsscript.json
+!Contract_And_Tests.gs
+!Code.gs
