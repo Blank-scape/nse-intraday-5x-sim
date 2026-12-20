@@ -1,0 +1,534 @@
+{
+  "generated_ist": "2026-12-20 16:18:50",
+  "parquet_meta": {
+    "target_syms": 321,
+    "downloaded_syms": 321,
+    "failed_syms": [],
+    "total_rows": 1467939,
+    "size_mb": 21.55,
+    "date_min": "2026-09-22",
+    "date_max": "2026-12-18",
+    "trading_days": 60,
+    "bar_0915_count": 19260,
+    "bar_0915_vol_zero_pct": 96.3
+  },
+  "raw_signal_count": 15,
+  "active_dates": 12,
+  "v0_0915_signals_retained": 9,
+  "drift_0915_to_0920": {
+    "n_signals": 15,
+    "mean_0915_to_0920_bps": -6.4,
+    "median_0915_to_0920_bps": -21.7,
+    "pct_bounced_up_by_0920": 40.0
+  },
+  "capped_2slots_1sec": {
+    "0915_OPEN_15BPS_FLAT1515": {
+      "name": "0915_OPEN_15BPS_FLAT1515",
+      "N": 13,
+      "WR": 46.2,
+      "Gross": 4380.82,
+      "Friction": 1729.55,
+      "Net": 2651.28,
+      "PF": 1.35,
+      "Avg_Win": 1692.64,
+      "Avg_Loss": -1072.08,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "EOD_907": 6,
+        "EOD_915": 1
+      }
+    },
+    "0915_OPEN_30BPS_FLAT1515": {
+      "name": "0915_OPEN_30BPS_FLAT1515",
+      "N": 13,
+      "WR": 46.2,
+      "Gross": 3362.37,
+      "Friction": 1730.76,
+      "Net": 1631.6,
+      "PF": 1.2,
+      "Avg_Win": 1620.71,
+      "Avg_Loss": -1156.1,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "EOD_907": 6,
+        "EOD_915": 1
+      }
+    },
+    "0915_OPEN_15BPS_TRAIL15R": {
+      "name": "0915_OPEN_15BPS_TRAIL15R",
+      "N": 13,
+      "WR": 46.2,
+      "Gross": 4221.31,
+      "Friction": 1729.25,
+      "Net": 2492.08,
+      "PF": 1.33,
+      "Avg_Win": 1666.11,
+      "Avg_Loss": -1072.08,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "T1_LOCK_TRAIL_HIT": 2,
+        "EOD_907": 4,
+        "EOD_915": 1
+      }
+    },
+    "0915_OPEN_15BPS_TRAIL20R": {
+      "name": "0915_OPEN_15BPS_TRAIL20R",
+      "N": 13,
+      "WR": 46.2,
+      "Gross": 4221.31,
+      "Friction": 1729.25,
+      "Net": 2492.08,
+      "PF": 1.33,
+      "Avg_Win": 1666.11,
+      "Avg_Loss": -1072.08,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "T1_LOCK_TRAIL_HIT": 2,
+        "EOD_907": 4,
+        "EOD_915": 1
+      }
+    },
+    "0915_OPEN_15BPS_STAG65M": {
+      "name": "0915_OPEN_15BPS_STAG65M",
+      "N": 13,
+      "WR": 38.5,
+      "Gross": 1792.21,
+      "Friction": 1726.26,
+      "Net": 65.97,
+      "PF": 1.01,
+      "Avg_Win": 1638.41,
+      "Avg_Loss": -1015.76,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "EOD_907": 5,
+        "STAG_65M_CUT": 1,
+        "EOD_915": 1
+      }
+    },
+    "0920_OPEN_0BPS_FLAT1515": {
+      "name": "0920_OPEN_0BPS_FLAT1515",
+      "N": 13,
+      "WR": 53.8,
+      "Gross": 1594.72,
+      "Friction": 1695.6,
+      "Net": -100.87,
+      "PF": 0.99,
+      "Avg_Win": 966.04,
+      "Avg_Loss": -1143.86,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "EOD_907": 5,
+        "EOD_915": 2
+      }
+    },
+    "0920_OPEN_15BPS_FLAT1515": {
+      "name": "0920_OPEN_15BPS_FLAT1515",
+      "N": 13,
+      "WR": 53.8,
+      "Gross": 578.31,
+      "Friction": 1696.72,
+      "Net": -1118.4,
+      "PF": 0.85,
+      "Avg_Win": 892.61,
+      "Avg_Loss": -1227.78,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "EOD_907": 5,
+        "EOD_915": 2
+      }
+    },
+    "0920_OPEN_15BPS_TRAIL20R": {
+      "name": "0920_OPEN_15BPS_TRAIL20R",
+      "N": 13,
+      "WR": 53.8,
+      "Gross": 578.31,
+      "Friction": 1696.72,
+      "Net": -1118.4,
+      "PF": 0.85,
+      "Avg_Win": 892.61,
+      "Avg_Loss": -1227.78,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "EOD_907": 5,
+        "EOD_915": 2
+      }
+    },
+    "0920_OPEN_15BPS_STAG65M": {
+      "name": "0920_OPEN_15BPS_STAG65M",
+      "N": 13,
+      "WR": 30.8,
+      "Gross": -4770.77,
+      "Friction": 1690.31,
+      "Net": -6461.08,
+      "PF": 0.22,
+      "Avg_Win": 458.01,
+      "Avg_Loss": -921.46,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "EOD_907": 2,
+        "STAG_65M_CUT": 3,
+        "EOD_915": 2
+      }
+    }
+  },
+  "uncapped_all": {
+    "0915_OPEN_15BPS_FLAT1515": {
+      "name": "0915_OPEN_15BPS_FLAT1515",
+      "N": 15,
+      "WR": 46.7,
+      "Gross": 5677.19,
+      "Friction": 1937.05,
+      "Net": 3740.15,
+      "PF": 1.48,
+      "Avg_Win": 1649.35,
+      "Avg_Loss": -975.67,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "EOD_907": 8,
+        "EOD_915": 1
+      }
+    },
+    "0915_OPEN_30BPS_FLAT1515": {
+      "name": "0915_OPEN_30BPS_FLAT1515",
+      "N": 15,
+      "WR": 46.7,
+      "Gross": 4517.32,
+      "Friction": 1938.41,
+      "Net": 2578.91,
+      "PF": 1.3,
+      "Avg_Win": 1577.94,
+      "Avg_Loss": -1058.34,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "EOD_907": 8,
+        "EOD_915": 1
+      }
+    },
+    "0915_OPEN_15BPS_TRAIL15R": {
+      "name": "0915_OPEN_15BPS_TRAIL15R",
+      "N": 15,
+      "WR": 46.7,
+      "Gross": 4915.59,
+      "Friction": 1946.25,
+      "Net": 2969.36,
+      "PF": 1.38,
+      "Avg_Win": 1539.24,
+      "Avg_Loss": -975.67,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "T1_LOCK_TRAIL_HIT": 3,
+        "EOD_907": 5,
+        "EOD_915": 1
+      }
+    },
+    "0915_OPEN_15BPS_TRAIL20R": {
+      "name": "0915_OPEN_15BPS_TRAIL20R",
+      "N": 15,
+      "WR": 46.7,
+      "Gross": 5286.38,
+      "Friction": 1946.82,
+      "Net": 3339.58,
+      "PF": 1.43,
+      "Avg_Win": 1592.13,
+      "Avg_Loss": -975.67,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "T1_LOCK_TRAIL_HIT": 3,
+        "EOD_907": 5,
+        "EOD_915": 1
+      }
+    },
+    "0915_OPEN_15BPS_STAG65M": {
+      "name": "0915_OPEN_15BPS_STAG65M",
+      "N": 15,
+      "WR": 40.0,
+      "Gross": 3088.58,
+      "Friction": 1933.76,
+      "Net": 1154.84,
+      "PF": 1.14,
+      "Avg_Win": 1596.95,
+      "Avg_Loss": -936.32,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "EOD_907": 7,
+        "STAG_65M_CUT": 1,
+        "EOD_915": 1
+      }
+    },
+    "0920_OPEN_0BPS_FLAT1515": {
+      "name": "0920_OPEN_0BPS_FLAT1515",
+      "N": 15,
+      "WR": 53.3,
+      "Gross": 2366.24,
+      "Friction": 1902.92,
+      "Net": 463.33,
+      "PF": 1.06,
+      "Avg_Win": 982.67,
+      "Avg_Loss": -1056.87,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "EOD_907": 7,
+        "EOD_915": 2
+      }
+    },
+    "0920_OPEN_15BPS_FLAT1515": {
+      "name": "0920_OPEN_15BPS_FLAT1515",
+      "N": 15,
+      "WR": 53.3,
+      "Gross": 1207.95,
+      "Friction": 1904.19,
+      "Net": -696.22,
+      "PF": 0.91,
+      "Avg_Win": 909.82,
+      "Avg_Loss": -1139.25,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "EOD_907": 7,
+        "EOD_915": 2
+      }
+    },
+    "0920_OPEN_15BPS_TRAIL20R": {
+      "name": "0920_OPEN_15BPS_TRAIL20R",
+      "N": 15,
+      "WR": 53.3,
+      "Gross": 1207.95,
+      "Friction": 1904.19,
+      "Net": -696.22,
+      "PF": 0.91,
+      "Avg_Win": 909.82,
+      "Avg_Loss": -1139.25,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "EOD_907": 7,
+        "EOD_915": 2
+      }
+    },
+    "0920_OPEN_15BPS_STAG65M": {
+      "name": "0920_OPEN_15BPS_STAG65M",
+      "N": 15,
+      "WR": 33.3,
+      "Gross": -4141.13,
+      "Friction": 1897.78,
+      "Net": -6038.9,
+      "PF": 0.32,
+      "Avg_Win": 572.46,
+      "Avg_Loss": -890.12,
+      "Exit_Breakdown": {
+        "HARD_SL_HIT": 6,
+        "EOD_907": 4,
+        "STAG_65M_CUT": 3,
+        "EOD_915": 2
+      }
+    }
+  },
+  "sample_trades_0915_flat": [
+    {
+      "date": "2026-09-24",
+      "symbol": "MFSL",
+      "sector": "FIN",
+      "qty": 39,
+      "notional": 54861.3,
+      "entry_min": 555,
+      "entry_px": 1408.81,
+      "exit_px": 1381.3,
+      "exit_min": 590,
+      "exit_reason": "HARD_SL_HIT",
+      "gross": -1072.89,
+      "friction": 132.63,
+      "slippage": 157.22,
+      "net": -1205.52
+    },
+    {
+      "date": "2026-09-24",
+      "symbol": "NAUKRI",
+      "sector": "CONSUMER",
+      "qty": 44,
+      "notional": 54032.0,
+      "entry_min": 555,
+      "entry_px": 1229.84,
+      "exit_px": 1205.7,
+      "exit_min": 900,
+      "exit_reason": "HARD_SL_HIT",
+      "gross": -1062.25,
+      "friction": 103.75,
+      "slippage": 127.97,
+      "net": -1166.0
+    },
+    {
+      "date": "2026-10-13",
+      "symbol": "RBLBANK",
+      "sector": "FIN",
+      "qty": 138,
+      "notional": 55262.1,
+      "entry_min": 555,
+      "entry_px": 401.05,
+      "exit_px": 393.25,
+      "exit_min": 560,
+      "exit_reason": "HARD_SL_HIT",
+      "gross": -1076.49,
+      "friction": 145.6,
+      "slippage": 170.36,
+      "net": -1222.09
+    },
+    {
+      "date": "2026-10-19",
+      "symbol": "JINDALSAW",
+      "sector": "CAP_GOODS",
+      "qty": 148,
+      "notional": 42017.2,
+      "entry_min": 555,
+      "entry_px": 284.33,
+      "exit_px": 296.0,
+      "exit_min": 910,
+      "exit_reason": "EOD_907",
+      "gross": 1727.78,
+      "friction": 131.59,
+      "slippage": 148.78,
+      "net": 1596.19
+    },
+    {
+      "date": "2026-10-30",
+      "symbol": "BLUESTARCO",
+      "sector": "CONSUMER",
+      "qty": 28,
+      "notional": 45010.0,
+      "entry_min": 555,
+      "entry_px": 1609.91,
+      "exit_px": 1624.3,
+      "exit_min": 910,
+      "exit_reason": "EOD_907",
+      "gross": 402.89,
+      "friction": 110.45,
+      "slippage": 129.8,
+      "net": 292.43
+    },
+    {
+      "date": "2026-11-09",
+      "symbol": "VOLTAS",
+      "sector": "CONSUMER",
+      "qty": 43,
+      "notional": 44384.6,
+      "entry_min": 555,
+      "entry_px": 1033.75,
+      "exit_px": 1082.0,
+      "exit_min": 910,
+      "exit_reason": "EOD_907",
+      "gross": 2074.83,
+      "friction": 111.04,
+      "slippage": 129.06,
+      "net": 1963.79
+    },
+    {
+      "date": "2026-11-19",
+      "symbol": "UNITDSPR",
+      "sector": "FMCG",
+      "qty": 46,
+      "notional": 63714.6,
+      "entry_min": 555,
+      "entry_px": 1387.18,
+      "exit_px": 1464.6,
+      "exit_min": 910,
+      "exit_reason": "EOD_907",
+      "gross": 3561.43,
+      "friction": 159.9,
+      "slippage": 185.63,
+      "net": 3401.53
+    },
+    {
+      "date": "2026-11-25",
+      "symbol": "PPLPHARMA",
+      "sector": "PHARMA",
+      "qty": 208,
+      "notional": 46964.32,
+      "entry_min": 555,
+      "entry_px": 226.13,
+      "exit_px": 233.84,
+      "exit_min": 910,
+      "exit_reason": "EOD_907",
+      "gross": 1603.95,
+      "friction": 92.82,
+      "slippage": 112.25,
+      "net": 1511.13
+    },
+    {
+      "date": "2026-12-03",
+      "symbol": "CROMPTON",
+      "sector": "CONSUMER",
+      "qty": 259,
+      "notional": 53095.0,
+      "entry_min": 555,
+      "entry_px": 205.31,
+      "exit_px": 200.8,
+      "exit_min": 560,
+      "exit_reason": "HARD_SL_HIT",
+      "gross": -1167.44,
+      "friction": 139.69,
+      "slippage": 163.57,
+      "net": -1307.14
+    },
+    {
+      "date": "2026-12-04",
+      "symbol": "MEDANTA",
+      "sector": "PHARMA",
+      "qty": 32,
+      "notional": 45276.8,
+      "entry_min": 555,
+      "entry_px": 1417.02,
+      "exit_px": 1464.0,
+      "exit_min": 910,
+      "exit_reason": "EOD_907",
+      "gross": 1503.28,
+      "friction": 112.5,
+      "slippage": 131.26,
+      "net": 1390.79
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "ANTHEM",
+      "sector": "PHARMA",
+      "qty": 51,
+      "notional": 51734.4,
+      "entry_min": 555,
+      "entry_px": 1015.92,
+      "exit_px": 1018.3,
+      "exit_min": 915,
+      "exit_reason": "EOD_915",
+      "gross": 121.3,
+      "friction": 126.49,
+      "slippage": 148.97,
+      "net": -5.19
+    },
+    {
+      "date": "2026-12-15",
+      "symbol": "PETRONET",
+      "sector": "ENERGY",
+      "qty": 199,
+      "notional": 66983.4,
+      "entry_min": 555,
+      "entry_px": 337.1,
+      "exit_px": 331.3,
+      "exit_min": 570,
+      "exit_reason": "HARD_SL_HIT",
+      "gross": -1155.18,
+      "friction": 176.55,
+      "slippage": 206.62,
+      "net": -1331.72
+    },
+    {
+      "date": "2026-12-16",
+      "symbol": "SYNGENE",
+      "sector": "PHARMA",
+      "qty": 127,
+      "notional": 55626.0,
+      "entry_min": 555,
+      "entry_px": 438.66,
+      "exit_px": 430.15,
+      "exit_min": 570,
+      "exit_reason": "HARD_SL_HIT",
+      "gross": -1080.39,
+      "friction": 186.54,
+      "slippage": 211.45,
+      "net": -1266.92
+    }
+  ]
+}

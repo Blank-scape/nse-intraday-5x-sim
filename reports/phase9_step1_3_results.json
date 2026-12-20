@@ -1,0 +1,1967 @@
+{
+  "generated_ist": "2026-12-20 16:17:40",
+  "total_trials_cumulative": 62,
+  "trading_days_3yr": 977,
+  "date_range": [
+    "2023-01-02",
+    "2026-12-18"
+  ],
+  "filings_causal_meta": {
+    "rows_neg_cats": 3051,
+    "causal_pairs": 2715,
+    "min_date": "2026-06-22",
+    "max_date": "2026-12-18",
+    "pre_0908_or_holiday": 306,
+    "intraday_shifted_to_t1": 986,
+    "after_1530_shifted_to_t1": 1748
+  },
+  "top10_concurrent_dates": [
+    {
+      "date": "2025-04-07",
+      "count": 56,
+      "pnl_sum": 179436.01
+    },
+    {
+      "date": "2026-03-02",
+      "count": 17,
+      "pnl_sum": 32541.0
+    },
+    {
+      "date": "2026-02-02",
+      "count": 12,
+      "pnl_sum": 1724.84
+    },
+    {
+      "date": "2024-08-05",
+      "count": 7,
+      "pnl_sum": 12464.35
+    },
+    {
+      "date": "2024-04-15",
+      "count": 6,
+      "pnl_sum": 11131.05
+    },
+    {
+      "date": "2025-06-13",
+      "count": 5,
+      "pnl_sum": 7829.16
+    },
+    {
+      "date": "2025-10-29",
+      "count": 4,
+      "pnl_sum": -2948.16
+    },
+    {
+      "date": "2024-01-23",
+      "count": 4,
+      "pnl_sum": 123.68
+    },
+    {
+      "date": "2024-05-21",
+      "count": 3,
+      "pnl_sum": -2802.62
+    },
+    {
+      "date": "2025-04-28",
+      "count": 3,
+      "pnl_sum": -1047.17
+    }
+  ],
+  "long_neighbor_pfs": [
+    1.86,
+    1.77,
+    1.75,
+    1.95,
+    1.79,
+    2.14,
+    2.07,
+    1.95
+  ],
+  "comb_neighbor_pfs": [
+    1.74,
+    1.72,
+    1.72,
+    1.81,
+    1.76,
+    1.87,
+    1.88,
+    1.83
+  ],
+  "step1_long_variants": {
+    "UNCAPPED_ALL": {
+      "name": "UNCAPPED_ALL",
+      "N": 330,
+      "WR": 59.1,
+      "Gross": 345789.03,
+      "Friction": 40806.82,
+      "Net": 304982.24,
+      "Slip2x_Net": 281319.32,
+      "Slip2x_PF": 3.05,
+      "PF": 3.4,
+      "Sharpe": 0.84,
+      "DSR": 0.0081,
+      "DropTop10_PF": 2.51,
+      "MC95_DD_Pct": 11.69,
+      "StopOut_Pct": 31.5,
+      "GapThrough_Cnt": 45,
+      "By_Year": {
+        "2023": {
+          "N": 52,
+          "WR": 48.1,
+          "Net": 11127.93,
+          "PF": 1.46
+        },
+        "2024": {
+          "N": 69,
+          "WR": 60.9,
+          "Net": 48064.77,
+          "PF": 2.92
+        },
+        "2025": {
+          "N": 117,
+          "WR": 69.2,
+          "Net": 199487.84,
+          "PF": 6.75
+        },
+        "2026": {
+          "N": 92,
+          "WR": 51.1,
+          "Net": 46301.7,
+          "PF": 2.07
+        }
+      },
+      "CV6_Fold_PFs": [
+        1.1,
+        2.29,
+        3.91,
+        7.91,
+        2.73,
+        1.45
+      ],
+      "OOS_2026_PF": 2.07,
+      "OOS_2026_Net": 46301.7,
+      "Avg_Margin_Util_Pct": 17.9,
+      "Max_Margin_Util_Pct": 433.3,
+      "gate_verdict": {
+        "name": "UNCAPPED_ALL",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 330,
+        "PF": 3.4,
+        "Net": 304982.24,
+        "passed_count": 4,
+        "verdict": "WATCHLIST",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": true,
+            "detail": "N=330(>=150), OOS_PF=2.07, OOS_Net=+46302"
+          },
+          "G2_Purged_CV6": {
+            "pass": true,
+            "detail": "MedPF=2.51, NegFolds=0"
+          },
+          "G3_DSR": {
+            "pass": false,
+            "detail": "DSR=0.008(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": true,
+            "detail": "2xSlipPF=3.05, +5sNet=+303497"
+          },
+          "G5_DropTop10": {
+            "pass": true,
+            "detail": "Drop10PF=2.51(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": false,
+            "detail": "Neighbors>=1.20=0%"
+          }
+        }
+      }
+    },
+    "MAX2_SLOTS_NO_SEC_CAP": {
+      "name": "MAX2_SLOTS_NO_SEC_CAP",
+      "N": 227,
+      "WR": 48.5,
+      "Gross": 123530.75,
+      "Friction": 29019.15,
+      "Net": 94511.63,
+      "Slip2x_Net": 77715.98,
+      "Slip2x_PF": 1.67,
+      "PF": 1.88,
+      "Sharpe": 1.54,
+      "DSR": 0.8217,
+      "DropTop10_PF": 1.34,
+      "MC95_DD_Pct": 13.14,
+      "StopOut_Pct": 38.3,
+      "GapThrough_Cnt": 40,
+      "By_Year": {
+        "2023": {
+          "N": 52,
+          "WR": 48.1,
+          "Net": 11127.93,
+          "PF": 1.46
+        },
+        "2024": {
+          "N": 55,
+          "WR": 54.5,
+          "Net": 33950.39,
+          "PF": 2.49
+        },
+        "2025": {
+          "N": 54,
+          "WR": 50.0,
+          "Net": 36693.61,
+          "PF": 2.45
+        },
+        "2026": {
+          "N": 66,
+          "WR": 42.4,
+          "Net": 12739.7,
+          "PF": 1.36
+        }
+      },
+      "CV6_Fold_PFs": [
+        1.1,
+        1.85,
+        3.9,
+        2.37,
+        1.36,
+        1.51
+      ],
+      "OOS_2026_PF": 1.36,
+      "OOS_2026_Net": 12739.7,
+      "Avg_Margin_Util_Pct": 12.9,
+      "Max_Margin_Util_Pct": 28.3,
+      "gate_verdict": {
+        "name": "MAX2_SLOTS_NO_SEC_CAP",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 227,
+        "PF": 1.88,
+        "Net": 94511.63,
+        "passed_count": 5,
+        "verdict": "WATCHLIST",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": true,
+            "detail": "N=227(>=150), OOS_PF=1.36, OOS_Net=+12740"
+          },
+          "G2_Purged_CV6": {
+            "pass": true,
+            "detail": "MedPF=1.68, NegFolds=0"
+          },
+          "G3_DSR": {
+            "pass": false,
+            "detail": "DSR=0.822(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": true,
+            "detail": "2xSlipPF=1.67, +5sNet=+93490"
+          },
+          "G5_DropTop10": {
+            "pass": true,
+            "detail": "Drop10PF=1.34(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": true,
+            "detail": "Neighbors>=1.20=100%"
+          }
+        }
+      }
+    },
+    "MAX2_SLOTS_1PER_SEC": {
+      "name": "MAX2_SLOTS_1PER_SEC",
+      "N": 221,
+      "WR": 48.4,
+      "Gross": 121114.71,
+      "Friction": 28117.18,
+      "Net": 92997.56,
+      "Slip2x_Net": 76703.17,
+      "Slip2x_PF": 1.68,
+      "PF": 1.89,
+      "Sharpe": 1.54,
+      "DSR": 0.8296,
+      "DropTop10_PF": 1.34,
+      "MC95_DD_Pct": 12.86,
+      "StopOut_Pct": 38.5,
+      "GapThrough_Cnt": 38,
+      "By_Year": {
+        "2023": {
+          "N": 51,
+          "WR": 49.0,
+          "Net": 12343.08,
+          "PF": 1.54
+        },
+        "2024": {
+          "N": 54,
+          "WR": 51.9,
+          "Net": 28665.44,
+          "PF": 2.19
+        },
+        "2025": {
+          "N": 51,
+          "WR": 51.0,
+          "Net": 38083.04,
+          "PF": 2.62
+        },
+        "2026": {
+          "N": 65,
+          "WR": 43.1,
+          "Net": 13906.0,
+          "PF": 1.41
+        }
+      },
+      "CV6_Fold_PFs": [
+        1.1,
+        1.99,
+        3.15,
+        2.42,
+        1.49,
+        1.57
+      ],
+      "OOS_2026_PF": 1.41,
+      "OOS_2026_Net": 13906.0,
+      "Avg_Margin_Util_Pct": 12.5,
+      "Max_Margin_Util_Pct": 28.3,
+      "gate_verdict": {
+        "name": "MAX2_SLOTS_1PER_SEC",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 221,
+        "PF": 1.89,
+        "Net": 92997.56,
+        "passed_count": 5,
+        "verdict": "WATCHLIST",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": true,
+            "detail": "N=221(>=150), OOS_PF=1.41, OOS_Net=+13906"
+          },
+          "G2_Purged_CV6": {
+            "pass": true,
+            "detail": "MedPF=1.78, NegFolds=0"
+          },
+          "G3_DSR": {
+            "pass": false,
+            "detail": "DSR=0.830(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": true,
+            "detail": "2xSlipPF=1.68, +5sNet=+92003"
+          },
+          "G5_DropTop10": {
+            "pass": true,
+            "detail": "Drop10PF=1.34(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": true,
+            "detail": "Neighbors>=1.20=100%"
+          }
+        }
+      }
+    },
+    "MAX3_SLOTS_NO_SEC_CAP": {
+      "name": "MAX3_SLOTS_NO_SEC_CAP",
+      "N": 243,
+      "WR": 48.6,
+      "Gross": 131941.88,
+      "Friction": 31346.91,
+      "Net": 100594.97,
+      "Slip2x_Net": 82408.31,
+      "Slip2x_PF": 1.66,
+      "PF": 1.87,
+      "Sharpe": 1.59,
+      "DSR": 0.8531,
+      "DropTop10_PF": 1.34,
+      "MC95_DD_Pct": 13.06,
+      "StopOut_Pct": 38.7,
+      "GapThrough_Cnt": 42,
+      "By_Year": {
+        "2023": {
+          "N": 52,
+          "WR": 48.1,
+          "Net": 11127.93,
+          "PF": 1.46
+        },
+        "2024": {
+          "N": 61,
+          "WR": 55.7,
+          "Net": 37638.22,
+          "PF": 2.5
+        },
+        "2025": {
+          "N": 61,
+          "WR": 49.2,
+          "Net": 37768.3,
+          "PF": 2.3
+        },
+        "2026": {
+          "N": 69,
+          "WR": 42.0,
+          "Net": 14060.52,
+          "PF": 1.37
+        }
+      },
+      "CV6_Fold_PFs": [
+        1.1,
+        1.99,
+        3.49,
+        2.27,
+        1.5,
+        1.45
+      ],
+      "OOS_2026_PF": 1.37,
+      "OOS_2026_Net": 14060.52,
+      "Avg_Margin_Util_Pct": 13.9,
+      "Max_Margin_Util_Pct": 38.4,
+      "gate_verdict": {
+        "name": "MAX3_SLOTS_NO_SEC_CAP",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 243,
+        "PF": 1.87,
+        "Net": 100594.97,
+        "passed_count": 6,
+        "verdict": "PROMOTE",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": true,
+            "detail": "N=243(>=150), OOS_PF=1.37, OOS_Net=+14061"
+          },
+          "G2_Purged_CV6": {
+            "pass": true,
+            "detail": "MedPF=1.75, NegFolds=0"
+          },
+          "G3_DSR": {
+            "pass": true,
+            "detail": "DSR=0.853(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": true,
+            "detail": "2xSlipPF=1.66, +5sNet=+99501"
+          },
+          "G5_DropTop10": {
+            "pass": true,
+            "detail": "Drop10PF=1.34(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": true,
+            "detail": "Neighbors>=1.20=100%"
+          }
+        }
+      }
+    },
+    "MAX3_SLOTS_1PER_SEC": {
+      "name": "MAX3_SLOTS_1PER_SEC",
+      "N": 232,
+      "WR": 49.1,
+      "Gross": 127420.23,
+      "Friction": 29610.58,
+      "Net": 97809.67,
+      "Slip2x_Net": 80621.46,
+      "Slip2x_PF": 1.68,
+      "PF": 1.9,
+      "Sharpe": 1.62,
+      "DSR": 0.8741,
+      "DropTop10_PF": 1.34,
+      "MC95_DD_Pct": 12.29,
+      "StopOut_Pct": 38.4,
+      "GapThrough_Cnt": 40,
+      "By_Year": {
+        "2023": {
+          "N": 51,
+          "WR": 49.0,
+          "Net": 12343.08,
+          "PF": 1.54
+        },
+        "2024": {
+          "N": 59,
+          "WR": 54.2,
+          "Net": 32464.28,
+          "PF": 2.29
+        },
+        "2025": {
+          "N": 55,
+          "WR": 49.1,
+          "Net": 34770.55,
+          "PF": 2.29
+        },
+        "2026": {
+          "N": 67,
+          "WR": 44.8,
+          "Net": 18231.76,
+          "PF": 1.53
+        }
+      },
+      "CV6_Fold_PFs": [
+        1.1,
+        2.08,
+        3.16,
+        2.18,
+        1.71,
+        1.57
+      ],
+      "OOS_2026_PF": 1.53,
+      "OOS_2026_Net": 18231.76,
+      "Avg_Margin_Util_Pct": 13.1,
+      "Max_Margin_Util_Pct": 36.3,
+      "gate_verdict": {
+        "name": "MAX3_SLOTS_1PER_SEC",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 232,
+        "PF": 1.9,
+        "Net": 97809.67,
+        "passed_count": 6,
+        "verdict": "PROMOTE",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": true,
+            "detail": "N=232(>=150), OOS_PF=1.53, OOS_Net=+18232"
+          },
+          "G2_Purged_CV6": {
+            "pass": true,
+            "detail": "MedPF=1.90, NegFolds=0"
+          },
+          "G3_DSR": {
+            "pass": true,
+            "detail": "DSR=0.874(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": true,
+            "detail": "2xSlipPF=1.68, +5sNet=+96766"
+          },
+          "G5_DropTop10": {
+            "pass": true,
+            "detail": "Drop10PF=1.34(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": true,
+            "detail": "Neighbors>=1.20=100%"
+          }
+        }
+      }
+    },
+    "MAX2_1PER_SEC_HARSH_A_SL50BPS": {
+      "name": "MAX2_1PER_SEC_HARSH_A_SL50BPS",
+      "N": 221,
+      "WR": 48.4,
+      "Gross": 111359.79,
+      "Friction": 28105.38,
+      "Net": 83254.38,
+      "Slip2x_Net": 66966.1,
+      "Slip2x_PF": 1.54,
+      "PF": 1.73,
+      "Sharpe": 1.36,
+      "DSR": 0.667,
+      "DropTop10_PF": 1.23,
+      "MC95_DD_Pct": 15.57,
+      "StopOut_Pct": 38.5,
+      "GapThrough_Cnt": 38,
+      "By_Year": {
+        "2023": {
+          "N": 51,
+          "WR": 49.0,
+          "Net": 9816.61,
+          "PF": 1.39
+        },
+        "2024": {
+          "N": 54,
+          "WR": 51.9,
+          "Net": 26561.76,
+          "PF": 2.02
+        },
+        "2025": {
+          "N": 51,
+          "WR": 51.0,
+          "Net": 36521.06,
+          "PF": 2.46
+        },
+        "2026": {
+          "N": 65,
+          "WR": 43.1,
+          "Net": 10354.95,
+          "PF": 1.27
+        }
+      },
+      "CV6_Fold_PFs": [
+        0.99,
+        1.8,
+        2.92,
+        2.28,
+        1.34,
+        1.43
+      ],
+      "OOS_2026_PF": 1.27,
+      "OOS_2026_Net": 10354.95,
+      "Avg_Margin_Util_Pct": 12.5,
+      "Max_Margin_Util_Pct": 28.3,
+      "gate_verdict": {
+        "name": "MAX2_1PER_SEC_HARSH_A_SL50BPS",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 221,
+        "PF": 1.73,
+        "Net": 83254.38,
+        "passed_count": 4,
+        "verdict": "WATCHLIST",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": false,
+            "detail": "N=221(>=150), OOS_PF=1.27, OOS_Net=+10355"
+          },
+          "G2_Purged_CV6": {
+            "pass": true,
+            "detail": "MedPF=1.61, NegFolds=1"
+          },
+          "G3_DSR": {
+            "pass": false,
+            "detail": "DSR=0.667(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": true,
+            "detail": "2xSlipPF=1.54, +5sNet=+82260"
+          },
+          "G5_DropTop10": {
+            "pass": true,
+            "detail": "Drop10PF=1.23(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": true,
+            "detail": "Neighbors>=1.20=100%"
+          }
+        }
+      }
+    },
+    "MAX2_1PER_SEC_HARSH_B_HALFCLOSE": {
+      "name": "MAX2_1PER_SEC_HARSH_B_HALFCLOSE",
+      "N": 221,
+      "WR": 48.4,
+      "Gross": 94011.62,
+      "Friction": 28083.5,
+      "Net": 65928.1,
+      "Slip2x_Net": 49651.37,
+      "Slip2x_PF": 1.35,
+      "PF": 1.5,
+      "Sharpe": 1.03,
+      "DSR": 0.3462,
+      "DropTop10_PF": 1.07,
+      "MC95_DD_Pct": 22.35,
+      "StopOut_Pct": 38.5,
+      "GapThrough_Cnt": 38,
+      "By_Year": {
+        "2023": {
+          "N": 51,
+          "WR": 49.0,
+          "Net": 6077.27,
+          "PF": 1.21
+        },
+        "2024": {
+          "N": 54,
+          "WR": 51.9,
+          "Net": 17586.31,
+          "PF": 1.5
+        },
+        "2025": {
+          "N": 51,
+          "WR": 51.0,
+          "Net": 34165.5,
+          "PF": 2.25
+        },
+        "2026": {
+          "N": 65,
+          "WR": 43.1,
+          "Net": 8099.02,
+          "PF": 1.2
+        }
+      },
+      "CV6_Fold_PFs": [
+        0.89,
+        1.4,
+        2.01,
+        2.11,
+        1.21,
+        1.37
+      ],
+      "OOS_2026_PF": 1.2,
+      "OOS_2026_Net": 8099.02,
+      "Avg_Margin_Util_Pct": 12.5,
+      "Max_Margin_Util_Pct": 28.3,
+      "gate_verdict": {
+        "name": "MAX2_1PER_SEC_HARSH_B_HALFCLOSE",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 221,
+        "PF": 1.5,
+        "Net": 65928.1,
+        "passed_count": 4,
+        "verdict": "WATCHLIST",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": false,
+            "detail": "N=221(>=150), OOS_PF=1.20, OOS_Net=+8099"
+          },
+          "G2_Purged_CV6": {
+            "pass": true,
+            "detail": "MedPF=1.39, NegFolds=1"
+          },
+          "G3_DSR": {
+            "pass": false,
+            "detail": "DSR=0.346(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": true,
+            "detail": "2xSlipPF=1.35, +5sNet=+64934"
+          },
+          "G5_DropTop10": {
+            "pass": true,
+            "detail": "Drop10PF=1.07(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": true,
+            "detail": "Neighbors>=1.20=100%"
+          }
+        }
+      }
+    },
+    "MAX3_1PER_SEC_HARSH_A_SL50BPS": {
+      "name": "MAX3_1PER_SEC_HARSH_A_SL50BPS",
+      "N": 232,
+      "WR": 49.1,
+      "Gross": 117162.16,
+      "Friction": 29598.13,
+      "Net": 87564.0,
+      "Slip2x_Net": 70382.22,
+      "Slip2x_PF": 1.55,
+      "PF": 1.73,
+      "Sharpe": 1.43,
+      "DSR": 0.7246,
+      "DropTop10_PF": 1.23,
+      "MC95_DD_Pct": 15.02,
+      "StopOut_Pct": 38.4,
+      "GapThrough_Cnt": 40,
+      "By_Year": {
+        "2023": {
+          "N": 51,
+          "WR": 49.0,
+          "Net": 9816.61,
+          "PF": 1.39
+        },
+        "2024": {
+          "N": 59,
+          "WR": 54.2,
+          "Net": 30134.8,
+          "PF": 2.1
+        },
+        "2025": {
+          "N": 55,
+          "WR": 49.1,
+          "Net": 32931.88,
+          "PF": 2.14
+        },
+        "2026": {
+          "N": 67,
+          "WR": 44.8,
+          "Net": 14680.71,
+          "PF": 1.39
+        }
+      },
+      "CV6_Fold_PFs": [
+        0.99,
+        1.88,
+        2.9,
+        2.07,
+        1.52,
+        1.43
+      ],
+      "OOS_2026_PF": 1.39,
+      "OOS_2026_Net": 14680.71,
+      "Avg_Margin_Util_Pct": 13.1,
+      "Max_Margin_Util_Pct": 36.3,
+      "gate_verdict": {
+        "name": "MAX3_1PER_SEC_HARSH_A_SL50BPS",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 232,
+        "PF": 1.73,
+        "Net": 87564.0,
+        "passed_count": 5,
+        "verdict": "WATCHLIST",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": true,
+            "detail": "N=232(>=150), OOS_PF=1.39, OOS_Net=+14681"
+          },
+          "G2_Purged_CV6": {
+            "pass": true,
+            "detail": "MedPF=1.70, NegFolds=1"
+          },
+          "G3_DSR": {
+            "pass": false,
+            "detail": "DSR=0.725(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": true,
+            "detail": "2xSlipPF=1.55, +5sNet=+86520"
+          },
+          "G5_DropTop10": {
+            "pass": true,
+            "detail": "Drop10PF=1.23(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": true,
+            "detail": "Neighbors>=1.20=100%"
+          }
+        }
+      }
+    },
+    "MAX3_1PER_SEC_HARSH_B_HALFCLOSE": {
+      "name": "MAX3_1PER_SEC_HARSH_B_HALFCLOSE",
+      "N": 232,
+      "WR": 49.1,
+      "Gross": 98380.35,
+      "Friction": 29574.43,
+      "Net": 68805.9,
+      "Slip2x_Net": 51636.58,
+      "Slip2x_PF": 1.35,
+      "PF": 1.5,
+      "Sharpe": 1.07,
+      "DSR": 0.3815,
+      "DropTop10_PF": 1.06,
+      "MC95_DD_Pct": 21.99,
+      "StopOut_Pct": 38.4,
+      "GapThrough_Cnt": 40,
+      "By_Year": {
+        "2023": {
+          "N": 51,
+          "WR": 49.0,
+          "Net": 6077.27,
+          "PF": 1.21
+        },
+        "2024": {
+          "N": 59,
+          "WR": 54.2,
+          "Net": 20596.79,
+          "PF": 1.56
+        },
+        "2025": {
+          "N": 55,
+          "WR": 49.1,
+          "Net": 29707.06,
+          "PF": 1.93
+        },
+        "2026": {
+          "N": 67,
+          "WR": 44.8,
+          "Net": 12424.78,
+          "PF": 1.31
+        }
+      },
+      "CV6_Fold_PFs": [
+        0.89,
+        1.46,
+        2.0,
+        1.93,
+        1.31,
+        1.37
+      ],
+      "OOS_2026_PF": 1.31,
+      "OOS_2026_Net": 12424.78,
+      "Avg_Margin_Util_Pct": 13.1,
+      "Max_Margin_Util_Pct": 36.3,
+      "gate_verdict": {
+        "name": "MAX3_1PER_SEC_HARSH_B_HALFCLOSE",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 232,
+        "PF": 1.5,
+        "Net": 68805.9,
+        "passed_count": 5,
+        "verdict": "WATCHLIST",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": true,
+            "detail": "N=232(>=150), OOS_PF=1.31, OOS_Net=+12425"
+          },
+          "G2_Purged_CV6": {
+            "pass": true,
+            "detail": "MedPF=1.42, NegFolds=1"
+          },
+          "G3_DSR": {
+            "pass": false,
+            "detail": "DSR=0.382(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": true,
+            "detail": "2xSlipPF=1.35, +5sNet=+67762"
+          },
+          "G5_DropTop10": {
+            "pass": true,
+            "detail": "Drop10PF=1.06(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": true,
+            "detail": "Neighbors>=1.20=100%"
+          }
+        }
+      }
+    }
+  },
+  "step1_causal_filing_2026": {
+    "window_start": "2026-06-22",
+    "window_days": 124,
+    "base": {
+      "name": "WIN2026_NO_FILTER",
+      "N": 36,
+      "WR": 38.9,
+      "Gross": 11379.75,
+      "Friction": 4400.63,
+      "Net": 6979.17,
+      "Slip2x_Net": 4511.56,
+      "Slip2x_PF": 1.22,
+      "PF": 1.36,
+      "Sharpe": 1.12,
+      "DSR": 0.042,
+      "DropTop10_PF": 0.94,
+      "MC95_DD_Pct": 9.84,
+      "StopOut_Pct": 41.7,
+      "GapThrough_Cnt": 7,
+      "By_Year": {
+        "2026": {
+          "N": 36,
+          "WR": 38.9,
+          "Net": 6979.17,
+          "PF": 1.36
+        }
+      },
+      "CV6_Fold_PFs": [
+        2.89,
+        1.52,
+        0.24,
+        2.08,
+        3.31,
+        1.91
+      ],
+      "OOS_2026_PF": 1.36,
+      "OOS_2026_Net": 6979.17,
+      "Avg_Margin_Util_Pct": 12.6,
+      "Max_Margin_Util_Pct": 22.8,
+      "gate_verdict": {
+        "name": "WIN2026_NO_FILTER",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 36,
+        "PF": 1.36,
+        "Net": 6979.17,
+        "passed_count": 1,
+        "verdict": "REJECT",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": false,
+            "detail": "N=36(>=150), OOS_PF=1.36, OOS_Net=+6979"
+          },
+          "G2_Purged_CV6": {
+            "pass": true,
+            "detail": "MedPF=2.00, NegFolds=1"
+          },
+          "G3_DSR": {
+            "pass": false,
+            "detail": "DSR=0.042(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": false,
+            "detail": "2xSlipPF=1.22, +5sNet=+6817"
+          },
+          "G5_DropTop10": {
+            "pass": false,
+            "detail": "Drop10PF=0.94(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": false,
+            "detail": "Neighbors>=1.20=0%"
+          }
+        }
+      }
+    },
+    "filtered": {
+      "name": "WIN2026_CAUSAL_PRE0908_FILTER",
+      "N": 19,
+      "WR": 42.1,
+      "Gross": 8162.29,
+      "Friction": 2198.4,
+      "Net": 5963.92,
+      "Slip2x_Net": 4754.84,
+      "Slip2x_PF": 1.54,
+      "PF": 1.74,
+      "Sharpe": 1.52,
+      "DSR": 0.0529,
+      "DropTop10_PF": 1.3,
+      "MC95_DD_Pct": 4.6,
+      "StopOut_Pct": 31.6,
+      "GapThrough_Cnt": 4,
+      "By_Year": {
+        "2026": {
+          "N": 19,
+          "WR": 42.1,
+          "Net": 5963.92,
+          "PF": 1.74
+        }
+      },
+      "CV6_Fold_PFs": [
+        49.45,
+        0.0,
+        0.32,
+        2.08,
+        0.0,
+        1.91
+      ],
+      "OOS_2026_PF": 1.74,
+      "OOS_2026_Net": 5963.92,
+      "Avg_Margin_Util_Pct": 11.7,
+      "Max_Margin_Util_Pct": 22.3,
+      "gate_verdict": {
+        "name": "WIN2026_CAUSAL_PRE0908_FILTER",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 19,
+        "PF": 1.74,
+        "Net": 5963.92,
+        "passed_count": 2,
+        "verdict": "REJECT",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": false,
+            "detail": "N=19(>=150), OOS_PF=1.74, OOS_Net=+5964"
+          },
+          "G2_Purged_CV6": {
+            "pass": false,
+            "detail": "MedPF=1.11, NegFolds=3"
+          },
+          "G3_DSR": {
+            "pass": false,
+            "detail": "DSR=0.053(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": true,
+            "detail": "2xSlipPF=1.54, +5sNet=+5878"
+          },
+          "G5_DropTop10": {
+            "pass": true,
+            "detail": "Drop10PF=1.30(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": false,
+            "detail": "Neighbors>=1.20=0%"
+          }
+        }
+      }
+    },
+    "removed_trades": [
+      {
+        "date": "2026-07-16",
+        "symbol": "ICICIGI",
+        "net": -1164.53,
+        "stopped": true
+      },
+      {
+        "date": "2026-07-17",
+        "symbol": "CEATLTD",
+        "net": -1018.53,
+        "stopped": true
+      },
+      {
+        "date": "2026-07-21",
+        "symbol": "TARIL",
+        "net": 611.8,
+        "stopped": false
+      },
+      {
+        "date": "2026-07-22",
+        "symbol": "BANDHANBNK",
+        "net": -1082.05,
+        "stopped": true
+      },
+      {
+        "date": "2026-07-22",
+        "symbol": "ANTHEM",
+        "net": -1165.16,
+        "stopped": true
+      },
+      {
+        "date": "2026-07-27",
+        "symbol": "ZENTEC",
+        "net": 1905.38,
+        "stopped": false
+      },
+      {
+        "date": "2026-07-27",
+        "symbol": "DALBHARAT",
+        "net": -1118.67,
+        "stopped": true
+      },
+      {
+        "date": "2026-08-06",
+        "symbol": "TENNIND",
+        "net": -1170.22,
+        "stopped": true
+      },
+      {
+        "date": "2026-08-07",
+        "symbol": "KIRLOSENG",
+        "net": 2312.7,
+        "stopped": false
+      },
+      {
+        "date": "2026-08-10",
+        "symbol": "DELHIVERY",
+        "net": 2588.27,
+        "stopped": false
+      },
+      {
+        "date": "2026-08-14",
+        "symbol": "OLECTRA",
+        "net": -823.36,
+        "stopped": false
+      },
+      {
+        "date": "2026-08-17",
+        "symbol": "COCHINSHIP",
+        "net": 201.11,
+        "stopped": false
+      },
+      {
+        "date": "2026-08-25",
+        "symbol": "IIFL",
+        "net": -1135.5,
+        "stopped": true
+      },
+      {
+        "date": "2026-10-13",
+        "symbol": "RBLBANK",
+        "net": -1126.72,
+        "stopped": true
+      },
+      {
+        "date": "2026-10-19",
+        "symbol": "JINDALSAW",
+        "net": -1126.7,
+        "stopped": true
+      },
+      {
+        "date": "2026-11-06",
+        "symbol": "GLENMARK",
+        "net": 4587.35,
+        "stopped": false
+      },
+      {
+        "date": "2026-11-09",
+        "symbol": "HBLENGINE",
+        "net": -259.92,
+        "stopped": false
+      }
+    ]
+  },
+  "step3_short_variants": {
+    "MS_GAP_UP_SHORT_ALL": {
+      "name": "MS_GAP_UP_SHORT_ALL",
+      "N": 602,
+      "WR": 44.0,
+      "Gross": 169640.96,
+      "Friction": 76551.35,
+      "Net": 93089.58,
+      "Slip2x_Net": 46622.64,
+      "Slip2x_PF": 1.13,
+      "PF": 1.28,
+      "Sharpe": 1.26,
+      "DSR": 0.5545,
+      "DropTop10_PF": 0.97,
+      "MC95_DD_Pct": 26.14,
+      "StopOut_Pct": 48.2,
+      "GapThrough_Cnt": 129,
+      "By_Year": {
+        "2023": {
+          "N": 129,
+          "WR": 46.5,
+          "Net": 26194.25,
+          "PF": 1.4
+        },
+        "2024": {
+          "N": 166,
+          "WR": 51.8,
+          "Net": 53929.82,
+          "PF": 1.66
+        },
+        "2025": {
+          "N": 156,
+          "WR": 44.9,
+          "Net": 32576.26,
+          "PF": 1.38
+        },
+        "2026": {
+          "N": 151,
+          "WR": 32.5,
+          "Net": -19610.75,
+          "PF": 0.81
+        }
+      },
+      "CV6_Fold_PFs": [
+        1.23,
+        1.51,
+        1.8,
+        1.73,
+        0.94,
+        0.79
+      ],
+      "OOS_2026_PF": 0.81,
+      "OOS_2026_Net": -19610.75,
+      "Avg_Margin_Util_Pct": 13.1,
+      "Max_Margin_Util_Pct": 28.6,
+      "gate_verdict": {
+        "name": "MS_GAP_UP_SHORT_ALL",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 602,
+        "PF": 1.28,
+        "Net": 93089.58,
+        "passed_count": 0,
+        "verdict": "REJECT",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": false,
+            "detail": "N=602(>=150), OOS_PF=0.81, OOS_Net=-19611"
+          },
+          "G2_Purged_CV6": {
+            "pass": false,
+            "detail": "MedPF=1.37, NegFolds=2"
+          },
+          "G3_DSR": {
+            "pass": false,
+            "detail": "DSR=0.554(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": false,
+            "detail": "2xSlipPF=1.13, +5sNet=+90381"
+          },
+          "G5_DropTop10": {
+            "pass": false,
+            "detail": "Drop10PF=0.97(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": false,
+            "detail": "Neighbors>=1.20=0%"
+          }
+        }
+      }
+    },
+    "MS_GAP_UP_SHORT_BELOW50DMA": {
+      "name": "MS_GAP_UP_SHORT_BELOW50DMA",
+      "N": 255,
+      "WR": 43.5,
+      "Gross": 47641.7,
+      "Friction": 34885.89,
+      "Net": 12755.8,
+      "Slip2x_Net": -8574.61,
+      "Slip2x_PF": 0.95,
+      "PF": 1.08,
+      "Sharpe": 0.26,
+      "DSR": 0.0302,
+      "DropTop10_PF": 0.79,
+      "MC95_DD_Pct": 40.7,
+      "StopOut_Pct": 51.4,
+      "GapThrough_Cnt": 62,
+      "By_Year": {
+        "2023": {
+          "N": 31,
+          "WR": 48.4,
+          "Net": 7181.96,
+          "PF": 1.43
+        },
+        "2024": {
+          "N": 76,
+          "WR": 46.1,
+          "Net": -1786.52,
+          "PF": 0.96
+        },
+        "2025": {
+          "N": 85,
+          "WR": 48.2,
+          "Net": 21759.58,
+          "PF": 1.47
+        },
+        "2026": {
+          "N": 63,
+          "WR": 31.7,
+          "Net": -14399.22,
+          "PF": 0.68
+        }
+      },
+      "CV6_Fold_PFs": [
+        1.34,
+        1.78,
+        0.73,
+        2.52,
+        0.8,
+        0.59
+      ],
+      "OOS_2026_PF": 0.68,
+      "OOS_2026_Net": -14399.22,
+      "Avg_Margin_Util_Pct": 12.6,
+      "Max_Margin_Util_Pct": 31.8,
+      "gate_verdict": {
+        "name": "MS_GAP_UP_SHORT_BELOW50DMA",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 255,
+        "PF": 1.08,
+        "Net": 12755.8,
+        "passed_count": 0,
+        "verdict": "REJECT",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": false,
+            "detail": "N=255(>=150), OOS_PF=0.68, OOS_Net=-14399"
+          },
+          "G2_Purged_CV6": {
+            "pass": false,
+            "detail": "MedPF=1.07, NegFolds=3"
+          },
+          "G3_DSR": {
+            "pass": false,
+            "detail": "DSR=0.030(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": false,
+            "detail": "2xSlipPF=0.95, +5sNet=+11608"
+          },
+          "G5_DropTop10": {
+            "pass": false,
+            "detail": "Drop10PF=0.79(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": false,
+            "detail": "Neighbors>=1.20=0%"
+          }
+        }
+      }
+    },
+    "MS_GAP_UP_SHORT_ABV50_RET5GT6": {
+      "name": "MS_GAP_UP_SHORT_ABV50_RET5GT6",
+      "N": 148,
+      "WR": 42.6,
+      "Gross": 53716.43,
+      "Friction": 15614.48,
+      "Net": 38101.95,
+      "Slip2x_Net": 28852.95,
+      "Slip2x_PF": 1.39,
+      "PF": 1.56,
+      "Sharpe": 1.09,
+      "DSR": 0.4072,
+      "DropTop10_PF": 1.18,
+      "MC95_DD_Pct": 12.12,
+      "StopOut_Pct": 40.5,
+      "GapThrough_Cnt": 28,
+      "By_Year": {
+        "2023": {
+          "N": 31,
+          "WR": 51.6,
+          "Net": 18186.86,
+          "PF": 2.86
+        },
+        "2024": {
+          "N": 45,
+          "WR": 46.7,
+          "Net": 12919.34,
+          "PF": 1.64
+        },
+        "2025": {
+          "N": 30,
+          "WR": 40.0,
+          "Net": 7051.64,
+          "PF": 1.51
+        },
+        "2026": {
+          "N": 42,
+          "WR": 33.3,
+          "Net": -55.89,
+          "PF": 1.0
+        }
+      },
+      "CV6_Fold_PFs": [
+        1.91,
+        2.41,
+        1.66,
+        1.58,
+        1.31,
+        0.89
+      ],
+      "OOS_2026_PF": 1.0,
+      "OOS_2026_Net": -55.89,
+      "Avg_Margin_Util_Pct": 9.4,
+      "Max_Margin_Util_Pct": 20.3,
+      "gate_verdict": {
+        "name": "MS_GAP_UP_SHORT_ABV50_RET5GT6",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 148,
+        "PF": 1.56,
+        "Net": 38101.95,
+        "passed_count": 3,
+        "verdict": "REJECT",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": false,
+            "detail": "N=148(>=150), OOS_PF=1.00, OOS_Net=-56"
+          },
+          "G2_Purged_CV6": {
+            "pass": true,
+            "detail": "MedPF=1.62, NegFolds=1"
+          },
+          "G3_DSR": {
+            "pass": false,
+            "detail": "DSR=0.407(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": true,
+            "detail": "2xSlipPF=1.39, +5sNet=+37436"
+          },
+          "G5_DropTop10": {
+            "pass": true,
+            "detail": "Drop10PF=1.18(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": false,
+            "detail": "Neighbors>=1.20=0%"
+          }
+        }
+      }
+    }
+  },
+  "best_short_sleeve": "MS_GAP_UP_SHORT_ABV50_RET5GT6",
+  "sleeve_daily_corr_long_short": -0.068,
+  "step3_twoway_variants": {
+    "TWOWAY_MAX2_1PER_SEC": {
+      "name": "TWOWAY_MAX2_1PER_SEC",
+      "N": 352,
+      "WR": 46.3,
+      "Gross": 171433.99,
+      "Friction": 41586.23,
+      "Net": 129847.77,
+      "Slip2x_Net": 105594.08,
+      "Slip2x_PF": 1.59,
+      "PF": 1.79,
+      "Sharpe": 1.93,
+      "DSR": 0.9727,
+      "DropTop10_PF": 1.3,
+      "MC95_DD_Pct": 12.99,
+      "StopOut_Pct": 39.2,
+      "GapThrough_Cnt": 61,
+      "By_Year": {
+        "2023": {
+          "N": 79,
+          "WR": 49.4,
+          "Net": 30114.82,
+          "PF": 1.95
+        },
+        "2024": {
+          "N": 94,
+          "WR": 51.1,
+          "Net": 43723.93,
+          "PF": 2.09
+        },
+        "2025": {
+          "N": 78,
+          "WR": 47.4,
+          "Net": 44914.94,
+          "PF": 2.24
+        },
+        "2026": {
+          "N": 101,
+          "WR": 38.6,
+          "Net": 11094.08,
+          "PF": 1.2
+        }
+      },
+      "CV6_Fold_PFs": [
+        1.25,
+        2.3,
+        2.55,
+        2.15,
+        1.58,
+        1.19
+      ],
+      "OOS_2026_PF": 1.2,
+      "OOS_2026_Net": 11094.08,
+      "Avg_Margin_Util_Pct": 11.7,
+      "Max_Margin_Util_Pct": 28.3,
+      "gate_verdict": {
+        "name": "TWOWAY_MAX2_1PER_SEC",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 352,
+        "PF": 1.79,
+        "Net": 129847.77,
+        "passed_count": 5,
+        "verdict": "WATCHLIST",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": false,
+            "detail": "N=352(>=150), OOS_PF=1.20, OOS_Net=+11094"
+          },
+          "G2_Purged_CV6": {
+            "pass": true,
+            "detail": "MedPF=1.86, NegFolds=0"
+          },
+          "G3_DSR": {
+            "pass": true,
+            "detail": "DSR=0.973(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": true,
+            "detail": "2xSlipPF=1.59, +5sNet=+128264"
+          },
+          "G5_DropTop10": {
+            "pass": true,
+            "detail": "Drop10PF=1.30(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": true,
+            "detail": "Neighbors>=1.20=100%"
+          }
+        }
+      }
+    },
+    "TWOWAY_MAX3_1PER_SEC": {
+      "name": "TWOWAY_MAX3_1PER_SEC",
+      "N": 371,
+      "WR": 47.2,
+      "Gross": 182399.74,
+      "Friction": 43950.08,
+      "Net": 138449.69,
+      "Slip2x_Net": 112773.0,
+      "Slip2x_PF": 1.61,
+      "PF": 1.81,
+      "Sharpe": 2.05,
+      "DSR": 0.9873,
+      "DropTop10_PF": 1.32,
+      "MC95_DD_Pct": 12.27,
+      "StopOut_Pct": 38.8,
+      "GapThrough_Cnt": 63,
+      "By_Year": {
+        "2023": {
+          "N": 81,
+          "WR": 49.4,
+          "Net": 30030.57,
+          "PF": 1.92
+        },
+        "2024": {
+          "N": 101,
+          "WR": 53.5,
+          "Net": 48007.71,
+          "PF": 2.16
+        },
+        "2025": {
+          "N": 82,
+          "WR": 46.3,
+          "Net": 41602.45,
+          "PF": 2.05
+        },
+        "2026": {
+          "N": 107,
+          "WR": 40.2,
+          "Net": 18808.96,
+          "PF": 1.33
+        }
+      },
+      "CV6_Fold_PFs": [
+        1.24,
+        2.25,
+        2.74,
+        1.99,
+        1.64,
+        1.28
+      ],
+      "OOS_2026_PF": 1.33,
+      "OOS_2026_Net": 18808.96,
+      "Avg_Margin_Util_Pct": 12.4,
+      "Max_Margin_Util_Pct": 36.3,
+      "gate_verdict": {
+        "name": "TWOWAY_MAX3_1PER_SEC",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 371,
+        "PF": 1.81,
+        "Net": 138449.69,
+        "passed_count": 6,
+        "verdict": "PROMOTE",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": true,
+            "detail": "N=371(>=150), OOS_PF=1.33, OOS_Net=+18809"
+          },
+          "G2_Purged_CV6": {
+            "pass": true,
+            "detail": "MedPF=1.81, NegFolds=0"
+          },
+          "G3_DSR": {
+            "pass": true,
+            "detail": "DSR=0.987(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": true,
+            "detail": "2xSlipPF=1.61, +5sNet=+136780"
+          },
+          "G5_DropTop10": {
+            "pass": true,
+            "detail": "Drop10PF=1.32(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": true,
+            "detail": "Neighbors>=1.20=100%"
+          }
+        }
+      }
+    },
+    "TWOWAY_MAX3_1PER_SEC_HARSH_A": {
+      "name": "TWOWAY_MAX3_1PER_SEC_HARSH_A",
+      "N": 371,
+      "WR": 47.2,
+      "Gross": 167043.87,
+      "Friction": 43944.76,
+      "Net": 123099.06,
+      "Slip2x_Net": 97424.67,
+      "Slip2x_PF": 1.49,
+      "PF": 1.66,
+      "Sharpe": 1.8,
+      "DSR": 0.934,
+      "DropTop10_PF": 1.21,
+      "MC95_DD_Pct": 15.04,
+      "StopOut_Pct": 38.8,
+      "GapThrough_Cnt": 63,
+      "By_Year": {
+        "2023": {
+          "N": 81,
+          "WR": 49.4,
+          "Net": 26754.42,
+          "PF": 1.74
+        },
+        "2024": {
+          "N": 101,
+          "WR": 53.5,
+          "Net": 44942.2,
+          "PF": 2.01
+        },
+        "2025": {
+          "N": 82,
+          "WR": 46.3,
+          "Net": 38101.26,
+          "PF": 1.89
+        },
+        "2026": {
+          "N": 107,
+          "WR": 40.2,
+          "Net": 13301.18,
+          "PF": 1.21
+        }
+      },
+      "CV6_Fold_PFs": [
+        1.12,
+        2.07,
+        2.57,
+        1.85,
+        1.48,
+        1.18
+      ],
+      "OOS_2026_PF": 1.21,
+      "OOS_2026_Net": 13301.18,
+      "Avg_Margin_Util_Pct": 12.4,
+      "Max_Margin_Util_Pct": 36.3,
+      "gate_verdict": {
+        "name": "TWOWAY_MAX3_1PER_SEC_HARSH_A",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 371,
+        "PF": 1.66,
+        "Net": 123099.06,
+        "passed_count": 5,
+        "verdict": "WATCHLIST",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": false,
+            "detail": "N=371(>=150), OOS_PF=1.21, OOS_Net=+13301"
+          },
+          "G2_Purged_CV6": {
+            "pass": true,
+            "detail": "MedPF=1.67, NegFolds=0"
+          },
+          "G3_DSR": {
+            "pass": true,
+            "detail": "DSR=0.934(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": true,
+            "detail": "2xSlipPF=1.49, +5sNet=+121430"
+          },
+          "G5_DropTop10": {
+            "pass": true,
+            "detail": "Drop10PF=1.21(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": true,
+            "detail": "Neighbors>=1.20=100%"
+          }
+        }
+      }
+    },
+    "TWOWAY_MAX3_1PER_SEC_HARSH_B": {
+      "name": "TWOWAY_MAX3_1PER_SEC_HARSH_B",
+      "N": 371,
+      "WR": 47.2,
+      "Gross": 138727.36,
+      "Friction": 43942.07,
+      "Net": 94785.25,
+      "Slip2x_Net": 69110.77,
+      "Slip2x_PF": 1.3,
+      "PF": 1.44,
+      "Sharpe": 1.32,
+      "DSR": 0.6144,
+      "DropTop10_PF": 1.05,
+      "MC95_DD_Pct": 21.99,
+      "StopOut_Pct": 38.8,
+      "GapThrough_Cnt": 63,
+      "By_Year": {
+        "2023": {
+          "N": 81,
+          "WR": 49.4,
+          "Net": 22254.59,
+          "PF": 1.55
+        },
+        "2024": {
+          "N": 101,
+          "WR": 53.5,
+          "Net": 33863.18,
+          "PF": 1.61
+        },
+        "2025": {
+          "N": 82,
+          "WR": 46.3,
+          "Net": 30009.19,
+          "PF": 1.59
+        },
+        "2026": {
+          "N": 107,
+          "WR": 40.2,
+          "Net": 8658.29,
+          "PF": 1.13
+        }
+      },
+      "CV6_Fold_PFs": [
+        1.02,
+        1.69,
+        2.02,
+        1.64,
+        1.24,
+        1.09
+      ],
+      "OOS_2026_PF": 1.13,
+      "OOS_2026_Net": 8658.29,
+      "Avg_Margin_Util_Pct": 12.4,
+      "Max_Margin_Util_Pct": 36.3,
+      "gate_verdict": {
+        "name": "TWOWAY_MAX3_1PER_SEC_HARSH_B",
+        "universe": "MIDSMALL_321",
+        "dataset_kind": "daily",
+        "N": 371,
+        "PF": 1.44,
+        "Net": 94785.25,
+        "passed_count": 4,
+        "verdict": "WATCHLIST",
+        "gates": {
+          "G1_Sample_OOS": {
+            "pass": false,
+            "detail": "N=371(>=150), OOS_PF=1.13, OOS_Net=+8658"
+          },
+          "G2_Purged_CV6": {
+            "pass": true,
+            "detail": "MedPF=1.44, NegFolds=0"
+          },
+          "G3_DSR": {
+            "pass": false,
+            "detail": "DSR=0.614(>=0.85, trials=62)"
+          },
+          "G4_Exec_Stress": {
+            "pass": true,
+            "detail": "2xSlipPF=1.30, +5sNet=+93116"
+          },
+          "G5_DropTop10": {
+            "pass": true,
+            "detail": "Drop10PF=1.05(>=1.05)"
+          },
+          "G6_Plateau": {
+            "pass": true,
+            "detail": "Neighbors>=1.20=100%"
+          }
+        }
+      }
+    }
+  },
+  "velocity_ladder_long_max2": {
+    "half_kelly_risk_pct": 4.0,
+    "tiers": [
+      {
+        "risk_pct": 0.95,
+        "label": "0.95%",
+        "trades_per_wk": 1.1,
+        "median_weekly_pct": 0.41,
+        "median_ann_pct": 22.9,
+        "median_max_dd_pct": 5.6,
+        "mc95_max_dd_pct": 11.1,
+        "p_dd_ge_25": 0.0,
+        "p_dd_ge_30": 0.0,
+        "p_dd_ge_40": 0.0
+      },
+      {
+        "risk_pct": 1.5,
+        "label": "1.50%",
+        "trades_per_wk": 1.1,
+        "median_weekly_pct": 0.63,
+        "median_ann_pct": 37.2,
+        "median_max_dd_pct": 8.8,
+        "mc95_max_dd_pct": 17.0,
+        "p_dd_ge_25": 0.26,
+        "p_dd_ge_30": 0.02,
+        "p_dd_ge_40": 0.0
+      },
+      {
+        "risk_pct": 2.0,
+        "label": "2.00%",
+        "trades_per_wk": 1.1,
+        "median_weekly_pct": 0.8,
+        "median_ann_pct": 49.2,
+        "median_max_dd_pct": 11.6,
+        "mc95_max_dd_pct": 22.2,
+        "p_dd_ge_25": 2.25,
+        "p_dd_ge_30": 0.44,
+        "p_dd_ge_40": 0.01
+      },
+      {
+        "risk_pct": 4.0,
+        "label": "4.00% (Half-Kelly)",
+        "trades_per_wk": 1.1,
+        "median_weekly_pct": 1.38,
+        "median_ann_pct": 99.8,
+        "median_max_dd_pct": 22.3,
+        "mc95_max_dd_pct": 40.3,
+        "p_dd_ge_25": 37.88,
+        "p_dd_ge_30": 21.18,
+        "p_dd_ge_40": 5.26
+      }
+    ]
+  },
+  "velocity_ladder_twoway_max3": {
+    "half_kelly_risk_pct": 4.0,
+    "tiers": [
+      {
+        "risk_pct": 0.95,
+        "label": "0.95%",
+        "trades_per_wk": 1.9,
+        "median_weekly_pct": 0.63,
+        "median_ann_pct": 37.2,
+        "median_max_dd_pct": 6.2,
+        "mc95_max_dd_pct": 11.4,
+        "p_dd_ge_25": 0.0,
+        "p_dd_ge_30": 0.0,
+        "p_dd_ge_40": 0.0
+      },
+      {
+        "risk_pct": 1.5,
+        "label": "1.50%",
+        "trades_per_wk": 1.9,
+        "median_weekly_pct": 0.97,
+        "median_ann_pct": 63.1,
+        "median_max_dd_pct": 9.6,
+        "mc95_max_dd_pct": 17.6,
+        "p_dd_ge_25": 0.41,
+        "p_dd_ge_30": 0.03,
+        "p_dd_ge_40": 0.0
+      },
+      {
+        "risk_pct": 2.0,
+        "label": "2.00%",
+        "trades_per_wk": 1.9,
+        "median_weekly_pct": 1.25,
+        "median_ann_pct": 87.1,
+        "median_max_dd_pct": 12.7,
+        "mc95_max_dd_pct": 22.8,
+        "p_dd_ge_25": 2.95,
+        "p_dd_ge_30": 0.79,
+        "p_dd_ge_40": 0.02
+      },
+      {
+        "risk_pct": 4.0,
+        "label": "4.00% (Half-Kelly)",
+        "trades_per_wk": 1.9,
+        "median_weekly_pct": 2.22,
+        "median_ann_pct": 203.1,
+        "median_max_dd_pct": 24.3,
+        "mc95_max_dd_pct": 41.3,
+        "p_dd_ge_25": 46.25,
+        "p_dd_ge_30": 25.72,
+        "p_dd_ge_40": 6.22
+      }
+    ]
+  },
+  "velocity_ladder_twoway_max3_harsh_a": {
+    "half_kelly_risk_pct": 4.0,
+    "tiers": [
+      {
+        "risk_pct": 0.95,
+        "label": "0.95%",
+        "trades_per_wk": 1.9,
+        "median_weekly_pct": 0.55,
+        "median_ann_pct": 32.2,
+        "median_max_dd_pct": 7.1,
+        "mc95_max_dd_pct": 13.2,
+        "p_dd_ge_25": 0.01,
+        "p_dd_ge_30": 0.0,
+        "p_dd_ge_40": 0.0
+      },
+      {
+        "risk_pct": 1.5,
+        "label": "1.50%",
+        "trades_per_wk": 1.9,
+        "median_weekly_pct": 0.86,
+        "median_ann_pct": 53.7,
+        "median_max_dd_pct": 11.0,
+        "mc95_max_dd_pct": 20.2,
+        "p_dd_ge_25": 1.39,
+        "p_dd_ge_30": 0.28,
+        "p_dd_ge_40": 0.0
+      },
+      {
+        "risk_pct": 2.0,
+        "label": "2.00%",
+        "trades_per_wk": 1.9,
+        "median_weekly_pct": 1.09,
+        "median_ann_pct": 72.8,
+        "median_max_dd_pct": 14.5,
+        "mc95_max_dd_pct": 26.2,
+        "p_dd_ge_25": 6.49,
+        "p_dd_ge_30": 2.26,
+        "p_dd_ge_40": 0.16
+      },
+      {
+        "risk_pct": 4.0,
+        "label": "4.00% (Half-Kelly)",
+        "trades_per_wk": 1.9,
+        "median_weekly_pct": 1.89,
+        "median_ann_pct": 156.5,
+        "median_max_dd_pct": 27.6,
+        "mc95_max_dd_pct": 46.8,
+        "p_dd_ge_25": 62.33,
+        "p_dd_ge_30": 40.33,
+        "p_dd_ge_40": 12.82
+      }
+    ]
+  }
+}
