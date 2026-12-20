@@ -899,6 +899,13 @@ def build_quant_daily_cache(
     stocks_rows: List[Dict[str, Any]] = []
     stock_daily_meta: Dict[str, List[float]] = {}
     ban_set = set(fo_ban)
+    _mis_lev_map: Dict[str, Dict[str, Any]] = {}
+    _mis_path = CACHE_DIR / "zerodha_mis_leverage_map.json"
+    if _mis_path.exists():
+        try:
+            _mis_lev_map = json.loads(_mis_path.read_text(encoding="utf-8"))
+        except Exception:
+            _mis_lev_map = {}
 
     for sym in all_symbols:
         df1 = daily_map.get(sym)
@@ -960,6 +967,7 @@ def build_quant_daily_cache(
             "Sector": sec_resolved,
             "MWPL_Pct": round(mwpl_val, 2),
             "ADV_INR": round(adv_inr_val, 2),
+            "MIS_Leverage": float(_mis_lev_map.get(sym, {}).get("mis_multiplier", 5.0)) if '_mis_lev_map' in locals() else 5.0,
             "PreOpen_Basis_Shock_bps": float(pre.get("basis_shock_bps", 0.0)),
             "Updated_IST": now_ist.strftime("%Y-%m-%d %H:%M:%S"),
         })

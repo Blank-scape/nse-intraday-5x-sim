@@ -41,6 +41,7 @@ from intraday_core import (
     size_vol_parity_v21,
 )
 from live_feeds import YahooAsyncAdapter
+from live_state import LiveStateDB, compare_python_vs_gas
 from quant_factory import CORE_SECTOR_MAP
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -242,6 +243,14 @@ def replay_dry_run_date(date_str: str, archive_path: Path = ARCHIVE_PATH) -> Dic
     }
 
 
+def persist_replay_to_db(res: Dict[str, Any], db_path: Optional[Path] = None) -> None:
+    db = LiveStateDB(db_path) if db_path else LiveStateDB()
+    for t in res.get("trades", []):
+        db.upsert_shadow_trade(t)
+    db.record_heartbeat(mode="dry-run", p_score=75.0, regime="DRY_RUN", symbols_ok=len(res.get("trades", [])))
+    db.close()
+
+
 async def run_live_loop(mode: str = "shadow", max_ticks: int = 0) -> None:
     """Exact wall-clock scheduler firing at :01.5s past every 1m boundary."""
     adapter = YahooAsyncAdapter(timeout_sec=5.0, max_concurrency=16, max_staleness_sec=90.0)
@@ -273,10 +282,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Unified Python Intraday Runner (v24.2)")
     parser.add_argument("--mode", choices=["shadow", "dry-run", "live-bridge"], default="shadow")
     parser.add_argument("--date", default="2026-12-16", help="YYYY-MM-DD for --mode dry-run")
+    parser.add_argument("--compare-gas", action="store_true", help="Write cache/python_vs_gas_diff.csv")
+    parser.add_argument("--persist-db", action="store_true", help="Persist dry-run output to data/live_runner.db")
     args = parser.parse_args()
 
+    if args.compare_gas:
+        print(json.dumps(compare_python_vs_gas(), indent=2))
+        return
     if args.mode == "dry-run":
         res = replay_dry_run_date(args.date)
+        if args.persist_db:
+            persist_replay_to_db(res)
         print(json.dumps(res, indent=2))
         return
     asyncio.run(run_live_loop(mode=args.mode))

@@ -84,3 +84,34 @@ def test_live_runner_dry_run_end_to_end(tmp_path):
     out_csv = tmp_path / "shadow.csv"
     append_shadow_rows(res["trades"] or [{"Date": "2026-12-16", "Symbol": "TEST", "Direction": "SHORT", "Playbook": "E1", "Entry_Ts": "", "Entry_Px": 100, "Exit_Ts": "", "Exit_Px": 100, "Qty": 10, "Exit_Reason": "DRY", "Friction": 10, "Net_PnL": -10, "Fill_Latency_Sec": 1.5}], csv_path=out_csv)
     assert out_csv.exists()
+
+
+def test_phase7_sqlite_wal_p0b_framecheck_and_terminal(tmp_path):
+    from live_state import LiveStateDB, compare_python_vs_gas
+    from run_p0b_python import verify_framecheck
+    from live_terminal import build_terminal_state
+
+    db_p = tmp_path / "test_runner.db"
+    db = LiveStateDB(db_p)
+    assert db.claim_idempotency("T1", 1000) is True
+    assert db.claim_idempotency("T1", 1000) is False  # double-fill blocked
+    db.record_heartbeat(mode="dry-run", p_score=88.0, regime="TREND_FULL", nifty_px=25800.0, vix_px=13.5, fetch_ms=410.0, symbols_ok=68)
+    db.upsert_shadow_trade({"Date": "2026-12-16", "Symbol": "ICICIBANK", "Direction": "SHORT", "Playbook": "E1_ORB_DRIVE", "Entry_Ts": "2026-12-16 10:30:02", "Entry_Px": 1647.0, "Exit_Ts": "2026-12-16 10:50:02", "Exit_Px": 1648.4, "Qty": 36, "Exit_Reason": "FAST_FAILURE_CUT_20M", "Friction": 88.5, "Net_PnL": -138.9, "Fill_Latency_Sec": 1.5})
+    snap = db.get_snapshot()
+    db.close()
+    assert snap["last_heartbeat"]["regime"] == "TREND_FULL"
+    assert len(snap["recent_trades"]) == 1
+
+    cmp_res = compare_python_vs_gas(
+        db_path=db_p,
+        gas_rows=[{"Session_Date": "2026-12-16", "Symbol": "ICICIBANK", "Direction": "SHORT", "Fill_Latency_Sec": 34.0, "Entry_Price": 1646.5}],
+        out_csv=tmp_path / "diff.csv",
+    )
+    assert cmp_res["matched_trades"] == 1
+    assert cmp_res["avg_lat_saved_s"] == 32.5
+
+    assert verify_framecheck("Order win worth Rs 500 Cr", "Company announces order win worth Rs 500 Cr from NTPC.") is True
+    assert verify_framecheck("Hallucinated quote", "Company announces order win worth Rs 500 Cr from NTPC.") is False
+
+    term = build_terminal_state()
+    assert term["engine_version"] == "v24.2-APEX-PRIME"
