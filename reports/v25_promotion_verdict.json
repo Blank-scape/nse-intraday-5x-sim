@@ -1,15 +1,195 @@
 {
-  "generated_ist": "2026-12-20 11:07:49",
-  "trials_tested": 38,
+  "generated_ist": "2026-12-20 15:30:49",
+  "trials_tested": 48,
   "verdicts": [
     {
-      "name": "MS_GAP_DN_LONG_IDIO_SL20",
+      "name": "MS_GAP_DN_ABOVE_50DMA",
+      "universe": "MIDSMALL_SWEETSPOT",
+      "dataset_kind": "daily",
+      "N": 227,
+      "PF": 1.95,
+      "Net": 101109.24,
+      "passed_count": 6,
+      "verdict": "PROMOTE",
+      "gates": {
+        "G1_Sample_OOS": {
+          "pass": true,
+          "detail": "N=227(>=150), OOS_PF=1.51, OOS_Net=+17365"
+        },
+        "G2_Purged_CV6": {
+          "pass": true,
+          "detail": "MedPF=1.98, NegFolds=0"
+        },
+        "G3_DSR": {
+          "pass": true,
+          "detail": "DSR=0.895(>=0.85, trials=38)"
+        },
+        "G4_Exec_Stress": {
+          "pass": true,
+          "detail": "2xSlipPF=1.79, +5sNet=+99974"
+        },
+        "G5_DropTop10": {
+          "pass": true,
+          "detail": "Drop10PF=1.38(>=1.05)"
+        },
+        "G6_Plateau": {
+          "pass": true,
+          "detail": "Neighbors>=1.20=100%"
+        }
+      }
+    },
+    {
+      "name": "MS_GAP_DN_COMBO_ATR65_NEG",
+      "universe": "MIDSMALL_SWEETSPOT",
+      "dataset_kind": "daily",
+      "N": 270,
+      "PF": 1.87,
+      "Net": 109821.94,
+      "passed_count": 6,
+      "verdict": "PROMOTE",
+      "gates": {
+        "G1_Sample_OOS": {
+          "pass": true,
+          "detail": "N=270(>=150), OOS_PF=1.31, OOS_Net=+11615"
+        },
+        "G2_Purged_CV6": {
+          "pass": true,
+          "detail": "MedPF=1.82, NegFolds=0"
+        },
+        "G3_DSR": {
+          "pass": true,
+          "detail": "DSR=0.938(>=0.85, trials=38)"
+        },
+        "G4_Exec_Stress": {
+          "pass": true,
+          "detail": "2xSlipPF=1.69, +5sNet=+108472"
+        },
+        "G5_DropTop10": {
+          "pass": true,
+          "detail": "Drop10PF=1.36(>=1.05)"
+        },
+        "G6_Plateau": {
+          "pass": true,
+          "detail": "Neighbors>=1.20=100%"
+        }
+      }
+    },
+    {
+      "name": "MS_GAP_DN_NO_NEG_FILING",
+      "universe": "MIDSMALL_SWEETSPOT",
+      "dataset_kind": "daily",
+      "N": 416,
+      "PF": 1.82,
+      "Net": 165779.23,
+      "passed_count": 5,
+      "verdict": "WATCHLIST",
+      "gates": {
+        "G1_Sample_OOS": {
+          "pass": false,
+          "detail": "N=416(>=150), OOS_PF=1.23, OOS_Net=+13206"
+        },
+        "G2_Purged_CV6": {
+          "pass": true,
+          "detail": "MedPF=1.85, NegFolds=0"
+        },
+        "G3_DSR": {
+          "pass": true,
+          "detail": "DSR=0.988(>=0.85, trials=38)"
+        },
+        "G4_Exec_Stress": {
+          "pass": true,
+          "detail": "2xSlipPF=1.65, +5sNet=+163699"
+        },
+        "G5_DropTop10": {
+          "pass": true,
+          "detail": "Drop10PF=1.30(>=1.05)"
+        },
+        "G6_Plateau": {
+          "pass": true,
+          "detail": "Neighbors>=1.20=100%"
+        }
+      }
+    },
+    {
+      "name": "MS_GAP_DN_NO_BOTH_BELOW20",
+      "universe": "MIDSMALL_SWEETSPOT",
+      "dataset_kind": "daily",
+      "N": 280,
+      "PF": 1.79,
+      "Net": 104310.75,
+      "passed_count": 5,
+      "verdict": "WATCHLIST",
+      "gates": {
+        "G1_Sample_OOS": {
+          "pass": false,
+          "detail": "N=280(>=150), OOS_PF=1.14, OOS_Net=+6104"
+        },
+        "G2_Purged_CV6": {
+          "pass": true,
+          "detail": "MedPF=1.82, NegFolds=0"
+        },
+        "G3_DSR": {
+          "pass": true,
+          "detail": "DSR=0.900(>=0.85, trials=38)"
+        },
+        "G4_Exec_Stress": {
+          "pass": true,
+          "detail": "2xSlipPF=1.60, +5sNet=+102911"
+        },
+        "G5_DropTop10": {
+          "pass": true,
+          "detail": "Drop10PF=1.28(>=1.05)"
+        },
+        "G6_Plateau": {
+          "pass": true,
+          "detail": "Neighbors>=1.20=100%"
+        }
+      }
+    },
+    {
+      "name": "MS_GAP_DN_ATR_SL_055",
+      "universe": "MIDSMALL_SWEETSPOT",
+      "dataset_kind": "daily",
+      "N": 426,
+      "PF": 1.78,
+      "Net": 180056.35,
+      "passed_count": 5,
+      "verdict": "WATCHLIST",
+      "gates": {
+        "G1_Sample_OOS": {
+          "pass": false,
+          "detail": "N=426(>=150), OOS_PF=1.15, OOS_Net=+10482"
+        },
+        "G2_Purged_CV6": {
+          "pass": true,
+          "detail": "MedPF=1.89, NegFolds=0"
+        },
+        "G3_DSR": {
+          "pass": true,
+          "detail": "DSR=0.976(>=0.85, trials=38)"
+        },
+        "G4_Exec_Stress": {
+          "pass": true,
+          "detail": "2xSlipPF=1.60, +5sNet=+177926"
+        },
+        "G5_DropTop10": {
+          "pass": true,
+          "detail": "Drop10PF=1.28(>=1.05)"
+        },
+        "G6_Plateau": {
+          "pass": true,
+          "detail": "Neighbors>=1.20=100%"
+        }
+      }
+    },
+    {
+      "name": "MS_GAP_DN_BASE_SL20",
       "universe": "MIDSMALL_SWEETSPOT",
       "dataset_kind": "daily",
       "N": 426,
       "PF": 1.77,
       "Net": 164693.95,
-      "passed_count": 4,
+      "passed_count": 5,
       "verdict": "WATCHLIST",
       "gates": {
         "G1_Sample_OOS": {
@@ -22,7 +202,7 @@
         },
         "G3_DSR": {
           "pass": true,
-          "detail": "DSR=0.989(>=0.85, trials=38)"
+          "detail": "DSR=0.973(>=0.85, trials=38)"
         },
         "G4_Exec_Stress": {
           "pass": true,
@@ -33,40 +213,40 @@
           "detail": "Drop10PF=1.21(>=1.05)"
         },
         "G6_Plateau": {
-          "pass": false,
-          "detail": "Neighbors>=1.20=75%"
+          "pass": true,
+          "detail": "Neighbors>=1.20=100%"
         }
       }
     },
     {
-      "name": "REAL_E2_VWAP_ALL_REGIMES",
-      "universe": "LARGECAP_68",
-      "dataset_kind": "5m",
-      "N": 15,
-      "PF": 1.64,
-      "Net": 2092.22,
-      "passed_count": 3,
-      "verdict": "REJECT",
+      "name": "MS_GAP_DN_ATR_SL_065",
+      "universe": "MIDSMALL_SWEETSPOT",
+      "dataset_kind": "daily",
+      "N": 426,
+      "PF": 1.77,
+      "Net": 160268.04,
+      "passed_count": 5,
+      "verdict": "WATCHLIST",
       "gates": {
         "G1_Sample_OOS": {
           "pass": false,
-          "detail": "N=15(>=60), OOS_PF=1.64, OOS_Net=+2092"
+          "detail": "N=426(>=150), OOS_PF=1.12, OOS_Net=+7694"
         },
         "G2_Purged_CV6": {
           "pass": true,
-          "detail": "MedPF=1.64, NegFolds=0"
+          "detail": "MedPF=1.85, NegFolds=0"
         },
         "G3_DSR": {
-          "pass": false,
-          "detail": "DSR=0.179(>=0.85, trials=38)"
+          "pass": true,
+          "detail": "DSR=0.980(>=0.85, trials=38)"
         },
         "G4_Exec_Stress": {
           "pass": true,
-          "detail": "2xSlipPF=1.26, +5sNet=+2025"
+          "detail": "2xSlipPF=1.59, +5sNet=+158138"
         },
         "G5_DropTop10": {
-          "pass": false,
-          "detail": "Drop10PF=0.90(>=1.05)"
+          "pass": true,
+          "detail": "Drop10PF=1.27(>=1.05)"
         },
         "G6_Plateau": {
           "pass": true,
@@ -75,38 +255,110 @@
       }
     },
     {
-      "name": "CORE_GAP_UP_SHORT_IDIO_BEAR",
-      "universe": "LARGECAP_68",
+      "name": "MS_GAP_DN_NO_HIGH_VIX20",
+      "universe": "MIDSMALL_SWEETSPOT",
       "dataset_kind": "daily",
-      "N": 71,
+      "N": 416,
+      "PF": 1.69,
+      "Net": 143320.29,
+      "passed_count": 5,
+      "verdict": "WATCHLIST",
+      "gates": {
+        "G1_Sample_OOS": {
+          "pass": false,
+          "detail": "N=416(>=150), OOS_PF=1.12, OOS_Net=+7694"
+        },
+        "G2_Purged_CV6": {
+          "pass": true,
+          "detail": "MedPF=1.79, NegFolds=0"
+        },
+        "G3_DSR": {
+          "pass": true,
+          "detail": "DSR=0.950(>=0.85, trials=38)"
+        },
+        "G4_Exec_Stress": {
+          "pass": true,
+          "detail": "2xSlipPF=1.50, +5sNet=+141240"
+        },
+        "G5_DropTop10": {
+          "pass": true,
+          "detail": "Drop10PF=1.21(>=1.05)"
+        },
+        "G6_Plateau": {
+          "pass": true,
+          "detail": "Neighbors>=1.20=100%"
+        }
+      }
+    },
+    {
+      "name": "MS_GAP_DN_ATR_SL_075",
+      "universe": "MIDSMALL_SWEETSPOT",
+      "dataset_kind": "daily",
+      "N": 426,
       "PF": 1.63,
-      "Net": 23040.05,
+      "Net": 124871.35,
+      "passed_count": 5,
+      "verdict": "WATCHLIST",
+      "gates": {
+        "G1_Sample_OOS": {
+          "pass": false,
+          "detail": "N=426(>=150), OOS_PF=1.00, OOS_Net=+78"
+        },
+        "G2_Purged_CV6": {
+          "pass": true,
+          "detail": "MedPF=1.73, NegFolds=0"
+        },
+        "G3_DSR": {
+          "pass": true,
+          "detail": "DSR=0.923(>=0.85, trials=38)"
+        },
+        "G4_Exec_Stress": {
+          "pass": true,
+          "detail": "2xSlipPF=1.45, +5sNet=+122741"
+        },
+        "G5_DropTop10": {
+          "pass": true,
+          "detail": "Drop10PF=1.17(>=1.05)"
+        },
+        "G6_Plateau": {
+          "pass": true,
+          "detail": "Neighbors>=1.20=100%"
+        }
+      }
+    },
+    {
+      "name": "REAL_E2_VWAP_ONLY",
+      "universe": "LARGECAP_68",
+      "dataset_kind": "5m",
+      "N": 15,
+      "PF": 1.69,
+      "Net": 2265.99,
       "passed_count": 3,
       "verdict": "REJECT",
       "gates": {
         "G1_Sample_OOS": {
           "pass": false,
-          "detail": "N=71(>=150), OOS_PF=1.82, OOS_Net=+6938"
+          "detail": "N=15(>=60), OOS_PF=1.69, OOS_Net=+2266"
         },
         "G2_Purged_CV6": {
           "pass": true,
-          "detail": "MedPF=1.64, NegFolds=1"
+          "detail": "MedPF=1.69, NegFolds=0"
         },
         "G3_DSR": {
           "pass": false,
-          "detail": "DSR=0.350(>=0.85, trials=38)"
+          "detail": "DSR=0.274(>=0.85, trials=38)"
         },
         "G4_Exec_Stress": {
           "pass": true,
-          "detail": "2xSlipPF=1.48, +5sNet=+22685"
+          "detail": "2xSlipPF=1.41, +5sNet=+2198"
         },
         "G5_DropTop10": {
-          "pass": true,
-          "detail": "Drop10PF=1.22(>=1.05)"
+          "pass": false,
+          "detail": "Drop10PF=1.03(>=1.05)"
         },
         "G6_Plateau": {
-          "pass": false,
-          "detail": "Neighbors>=1.20=75%"
+          "pass": true,
+          "detail": "Neighbors>=1.20=100%"
         }
       }
     },
@@ -114,159 +366,15 @@
       "name": "REAL_E2_PASSIVE_2BAR_RETEST",
       "universe": "LARGECAP_68",
       "dataset_kind": "5m",
-      "N": 17,
-      "PF": 1.65,
-      "Net": 1900.78,
+      "N": 12,
+      "PF": 1.31,
+      "Net": 1009.34,
       "passed_count": 2,
       "verdict": "REJECT",
       "gates": {
         "G1_Sample_OOS": {
           "pass": false,
-          "detail": "N=17(>=60), OOS_PF=1.65, OOS_Net=+1901"
-        },
-        "G2_Purged_CV6": {
-          "pass": true,
-          "detail": "MedPF=1.65, NegFolds=0"
-        },
-        "G3_DSR": {
-          "pass": false,
-          "detail": "DSR=0.257(>=0.85, trials=38)"
-        },
-        "G4_Exec_Stress": {
-          "pass": false,
-          "detail": "2xSlipPF=1.18, +5sNet=+1824"
-        },
-        "G5_DropTop10": {
-          "pass": false,
-          "detail": "Drop10PF=0.85(>=1.05)"
-        },
-        "G6_Plateau": {
-          "pass": true,
-          "detail": "Neighbors>=1.20=100%"
-        }
-      }
-    },
-    {
-      "name": "REAL_E2_VWAP_TREND_ONLY",
-      "universe": "LARGECAP_68",
-      "dataset_kind": "5m",
-      "N": 10,
-      "PF": 1.45,
-      "Net": 1043.9,
-      "passed_count": 2,
-      "verdict": "REJECT",
-      "gates": {
-        "G1_Sample_OOS": {
-          "pass": false,
-          "detail": "N=10(>=60), OOS_PF=1.45, OOS_Net=+1044"
-        },
-        "G2_Purged_CV6": {
-          "pass": true,
-          "detail": "MedPF=1.45, NegFolds=0"
-        },
-        "G3_DSR": {
-          "pass": false,
-          "detail": "DSR=0.101(>=0.85, trials=38)"
-        },
-        "G4_Exec_Stress": {
-          "pass": false,
-          "detail": "2xSlipPF=0.97, +5sNet=+999"
-        },
-        "G5_DropTop10": {
-          "pass": false,
-          "detail": "Drop10PF=0.41(>=1.05)"
-        },
-        "G6_Plateau": {
-          "pass": true,
-          "detail": "Neighbors>=1.20=100%"
-        }
-      }
-    },
-    {
-      "name": "CORE_GAP_UP_SHORT_IDIO_SL15",
-      "universe": "LARGECAP_68",
-      "dataset_kind": "daily",
-      "N": 172,
-      "PF": 1.39,
-      "Net": 35174.72,
-      "passed_count": 2,
-      "verdict": "REJECT",
-      "gates": {
-        "G1_Sample_OOS": {
-          "pass": true,
-          "detail": "N=172(>=150), OOS_PF=1.57, OOS_Net=+12659"
-        },
-        "G2_Purged_CV6": {
-          "pass": true,
-          "detail": "MedPF=1.38, NegFolds=0"
-        },
-        "G3_DSR": {
-          "pass": false,
-          "detail": "DSR=0.389(>=0.85, trials=38)"
-        },
-        "G4_Exec_Stress": {
-          "pass": false,
-          "detail": "2xSlipPF=1.19, +5sNet=+34315"
-        },
-        "G5_DropTop10": {
-          "pass": false,
-          "detail": "Drop10PF=0.99(>=1.05)"
-        },
-        "G6_Plateau": {
-          "pass": false,
-          "detail": "Neighbors>=1.20=50%"
-        }
-      }
-    },
-    {
-      "name": "CORE_GAP_UP_SHORT_ALL_SL15",
-      "universe": "LARGECAP_68",
-      "dataset_kind": "daily",
-      "N": 256,
-      "PF": 1.33,
-      "Net": 42728.72,
-      "passed_count": 2,
-      "verdict": "REJECT",
-      "gates": {
-        "G1_Sample_OOS": {
-          "pass": true,
-          "detail": "N=256(>=150), OOS_PF=1.34, OOS_Net=+11453"
-        },
-        "G2_Purged_CV6": {
-          "pass": true,
-          "detail": "MedPF=1.34, NegFolds=1"
-        },
-        "G3_DSR": {
-          "pass": false,
-          "detail": "DSR=0.419(>=0.85, trials=38)"
-        },
-        "G4_Exec_Stress": {
-          "pass": false,
-          "detail": "2xSlipPF=1.11, +5sNet=+41449"
-        },
-        "G5_DropTop10": {
-          "pass": false,
-          "detail": "Drop10PF=0.94(>=1.05)"
-        },
-        "G6_Plateau": {
-          "pass": false,
-          "detail": "Neighbors>=1.20=75%"
-        }
-      }
-    },
-    {
-      "name": "CORE_GAP_UP_SHORT_IDIO_SL20",
-      "universe": "LARGECAP_68",
-      "dataset_kind": "daily",
-      "N": 172,
-      "PF": 1.28,
-      "Net": 21758.3,
-      "passed_count": 2,
-      "verdict": "REJECT",
-      "gates": {
-        "G1_Sample_OOS": {
-          "pass": true,
-          "detail": "N=172(>=150), OOS_PF=1.56, OOS_Net=+9874"
+          "detail": "N=12(>=60), OOS_PF=1.31, OOS_Net=+1009"
         },
         "G2_Purged_CV6": {
           "pass": true,
@@ -274,231 +382,51 @@
         },
         "G3_DSR": {
           "pass": false,
-          "detail": "DSR=0.239(>=0.85, trials=38)"
+          "detail": "DSR=0.170(>=0.85, trials=38)"
         },
         "G4_Exec_Stress": {
           "pass": false,
-          "detail": "2xSlipPF=1.06, +5sNet=+20898"
+          "detail": "2xSlipPF=0.95, +5sNet=+955"
         },
         "G5_DropTop10": {
           "pass": false,
-          "detail": "Drop10PF=0.93(>=1.05)"
+          "detail": "Drop10PF=0.64(>=1.05)"
         },
         "G6_Plateau": {
-          "pass": false,
-          "detail": "Neighbors>=1.20=50%"
-        }
-      }
-    },
-    {
-      "name": "CORE_GAP_DN_LONG_ALL_SL15",
-      "universe": "LARGECAP_68",
-      "dataset_kind": "daily",
-      "N": 243,
-      "PF": 1.37,
-      "Net": 46913.9,
-      "passed_count": 1,
-      "verdict": "REJECT",
-      "gates": {
-        "G1_Sample_OOS": {
-          "pass": false,
-          "detail": "N=243(>=150), OOS_PF=1.27, OOS_Net=+9717"
-        },
-        "G2_Purged_CV6": {
           "pass": true,
-          "detail": "MedPF=1.29, NegFolds=0"
-        },
-        "G3_DSR": {
-          "pass": false,
-          "detail": "DSR=0.361(>=0.85, trials=38)"
-        },
-        "G4_Exec_Stress": {
-          "pass": false,
-          "detail": "2xSlipPF=1.18, +5sNet=+45699"
-        },
-        "G5_DropTop10": {
-          "pass": false,
-          "detail": "Drop10PF=0.90(>=1.05)"
-        },
-        "G6_Plateau": {
-          "pass": false,
-          "detail": "Neighbors>=1.20=75%"
+          "detail": "Neighbors>=1.20=100%"
         }
       }
     },
     {
-      "name": "MS_GAP_UP_SHORT_IDIO_SL25",
-      "universe": "MIDSMALL_SWEETSPOT",
-      "dataset_kind": "daily",
-      "N": 611,
-      "PF": 1.3,
-      "Net": 89767.19,
-      "passed_count": 1,
-      "verdict": "REJECT",
-      "gates": {
-        "G1_Sample_OOS": {
-          "pass": false,
-          "detail": "N=611(>=150), OOS_PF=0.88, OOS_Net=-11630"
-        },
-        "G2_Purged_CV6": {
-          "pass": true,
-          "detail": "MedPF=1.40, NegFolds=1"
-        },
-        "G3_DSR": {
-          "pass": false,
-          "detail": "DSR=0.737(>=0.85, trials=38)"
-        },
-        "G4_Exec_Stress": {
-          "pass": false,
-          "detail": "2xSlipPF=1.02, +5sNet=+86712"
-        },
-        "G5_DropTop10": {
-          "pass": false,
-          "detail": "Drop10PF=0.96(>=1.05)"
-        },
-        "G6_Plateau": {
-          "pass": false,
-          "detail": "Neighbors>=1.20=75%"
-        }
-      }
-    },
-    {
-      "name": "MS_GAP_UP_SHORT_IDIO_SL20",
-      "universe": "MIDSMALL_SWEETSPOT",
-      "dataset_kind": "daily",
-      "N": 611,
-      "PF": 1.28,
-      "Net": 99425.28,
-      "passed_count": 1,
-      "verdict": "REJECT",
-      "gates": {
-        "G1_Sample_OOS": {
-          "pass": false,
-          "detail": "N=611(>=150), OOS_PF=0.94, OOS_Net=-6478"
-        },
-        "G2_Purged_CV6": {
-          "pass": true,
-          "detail": "MedPF=1.29, NegFolds=1"
-        },
-        "G3_DSR": {
-          "pass": false,
-          "detail": "DSR=0.656(>=0.85, trials=38)"
-        },
-        "G4_Exec_Stress": {
-          "pass": false,
-          "detail": "2xSlipPF=0.97, +5sNet=+96370"
-        },
-        "G5_DropTop10": {
-          "pass": false,
-          "detail": "Drop10PF=0.95(>=1.05)"
-        },
-        "G6_Plateau": {
-          "pass": false,
-          "detail": "Neighbors>=1.20=75%"
-        }
-      }
-    },
-    {
-      "name": "MS_GAP_UP_SHORT_ALL_SL20",
-      "universe": "MIDSMALL_SWEETSPOT",
-      "dataset_kind": "daily",
-      "N": 639,
-      "PF": 1.25,
-      "Net": 92631.93,
-      "passed_count": 1,
-      "verdict": "REJECT",
-      "gates": {
-        "G1_Sample_OOS": {
-          "pass": false,
-          "detail": "N=639(>=150), OOS_PF=0.90, OOS_Net=-10874"
-        },
-        "G2_Purged_CV6": {
-          "pass": true,
-          "detail": "MedPF=1.27, NegFolds=1"
-        },
-        "G3_DSR": {
-          "pass": false,
-          "detail": "DSR=0.579(>=0.85, trials=38)"
-        },
-        "G4_Exec_Stress": {
-          "pass": false,
-          "detail": "2xSlipPF=0.91, +5sNet=+89437"
-        },
-        "G5_DropTop10": {
-          "pass": false,
-          "detail": "Drop10PF=0.93(>=1.05)"
-        },
-        "G6_Plateau": {
-          "pass": false,
-          "detail": "Neighbors>=1.20=75%"
-        }
-      }
-    },
-    {
-      "name": "CORE_GAP_DN_LONG_IDIO_SL15",
-      "universe": "LARGECAP_68",
-      "dataset_kind": "daily",
-      "N": 178,
-      "PF": 1.17,
-      "Net": 17229.38,
-      "passed_count": 0,
-      "verdict": "REJECT",
-      "gates": {
-        "G1_Sample_OOS": {
-          "pass": false,
-          "detail": "N=178(>=150), OOS_PF=1.08, OOS_Net=+2097"
-        },
-        "G2_Purged_CV6": {
-          "pass": false,
-          "detail": "MedPF=1.17, NegFolds=0"
-        },
-        "G3_DSR": {
-          "pass": false,
-          "detail": "DSR=0.076(>=0.85, trials=38)"
-        },
-        "G4_Exec_Stress": {
-          "pass": false,
-          "detail": "2xSlipPF=0.83, +5sNet=+16339"
-        },
-        "G5_DropTop10": {
-          "pass": false,
-          "detail": "Drop10PF=0.73(>=1.05)"
-        },
-        "G6_Plateau": {
-          "pass": false,
-          "detail": "Neighbors>=1.20=25%"
-        }
-      }
-    },
-    {
-      "name": "REAL_E1_PLUS_E2_COMBINED",
+      "name": "REAL_V24_2_E1_ONLY",
       "universe": "LARGECAP_68",
       "dataset_kind": "5m",
-      "N": 102,
-      "PF": 1.02,
-      "Net": 666.92,
+      "N": 27,
+      "PF": 0.99,
+      "Net": -78.6,
       "passed_count": 0,
       "verdict": "REJECT",
       "gates": {
         "G1_Sample_OOS": {
           "pass": false,
-          "detail": "N=102(>=60), OOS_PF=1.02, OOS_Net=+667"
+          "detail": "N=27(>=60), OOS_PF=0.99, OOS_Net=-79"
         },
         "G2_Purged_CV6": {
           "pass": false,
-          "detail": "MedPF=1.02, NegFolds=0"
+          "detail": "MedPF=0.99, NegFolds=1"
         },
         "G3_DSR": {
           "pass": false,
-          "detail": "DSR=0.084(>=0.85, trials=38)"
+          "detail": "DSR=0.111(>=0.85, trials=38)"
         },
         "G4_Exec_Stress": {
           "pass": false,
-          "detail": "2xSlipPF=0.71, +5sNet=+208"
+          "detail": "2xSlipPF=0.70, +5sNet=-200"
         },
         "G5_DropTop10": {
           "pass": false,
-          "detail": "Drop10PF=0.73(>=1.05)"
+          "detail": "Drop10PF=0.61(>=1.05)"
         },
         "G6_Plateau": {
           "pass": false,
@@ -510,51 +438,15 @@
       "name": "REAL_E1_PASSIVE_2BAR_RETEST",
       "universe": "LARGECAP_68",
       "dataset_kind": "5m",
-      "N": 83,
-      "PF": 1.02,
-      "Net": 548.86,
-      "passed_count": 0,
-      "verdict": "REJECT",
-      "gates": {
-        "G1_Sample_OOS": {
-          "pass": false,
-          "detail": "N=83(>=60), OOS_PF=1.02, OOS_Net=+549"
-        },
-        "G2_Purged_CV6": {
-          "pass": false,
-          "detail": "MedPF=1.02, NegFolds=0"
-        },
-        "G3_DSR": {
-          "pass": false,
-          "detail": "DSR=0.081(>=0.85, trials=38)"
-        },
-        "G4_Exec_Stress": {
-          "pass": false,
-          "detail": "2xSlipPF=0.71, +5sNet=+175"
-        },
-        "G5_DropTop10": {
-          "pass": false,
-          "detail": "Drop10PF=0.72(>=1.05)"
-        },
-        "G6_Plateau": {
-          "pass": false,
-          "detail": "Neighbors>=1.20=0%"
-        }
-      }
-    },
-    {
-      "name": "REAL_V24_2_E1_ONLY",
-      "universe": "LARGECAP_68",
-      "dataset_kind": "5m",
-      "N": 97,
+      "N": 23,
       "PF": 0.95,
-      "Net": -1371.93,
+      "Net": -310.34,
       "passed_count": 0,
       "verdict": "REJECT",
       "gates": {
         "G1_Sample_OOS": {
           "pass": false,
-          "detail": "N=97(>=60), OOS_PF=0.95, OOS_Net=-1372"
+          "detail": "N=23(>=60), OOS_PF=0.95, OOS_Net=-310"
         },
         "G2_Purged_CV6": {
           "pass": false,
@@ -562,11 +454,11 @@
         },
         "G3_DSR": {
           "pass": false,
-          "detail": "DSR=0.052(>=0.85, trials=38)"
+          "detail": "DSR=0.095(>=0.85, trials=38)"
         },
         "G4_Exec_Stress": {
           "pass": false,
-          "detail": "2xSlipPF=0.66, +5sNet=-1808"
+          "detail": "2xSlipPF=0.70, +5sNet=-414"
         },
         "G5_DropTop10": {
           "pass": false,
@@ -579,70 +471,34 @@
       }
     },
     {
-      "name": "REAL_3SLEEVE_PORTFOLIO",
+      "name": "REAL_E1_PLUS_E2_COMBINED",
       "universe": "LARGECAP_68",
       "dataset_kind": "5m",
-      "N": 115,
-      "PF": 0.82,
-      "Net": -6041.29,
+      "N": 40,
+      "PF": 0.9,
+      "Net": -1015.05,
       "passed_count": 0,
       "verdict": "REJECT",
       "gates": {
         "G1_Sample_OOS": {
           "pass": false,
-          "detail": "N=115(>=60), OOS_PF=0.82, OOS_Net=-6041"
+          "detail": "N=40(>=60), OOS_PF=0.90, OOS_Net=-1015"
         },
         "G2_Purged_CV6": {
           "pass": false,
-          "detail": "MedPF=0.82, NegFolds=1"
+          "detail": "MedPF=0.90, NegFolds=1"
         },
         "G3_DSR": {
           "pass": false,
-          "detail": "DSR=0.017(>=0.85, trials=38)"
+          "detail": "DSR=0.078(>=0.85, trials=38)"
         },
         "G4_Exec_Stress": {
           "pass": false,
-          "detail": "2xSlipPF=0.57, +5sNet=-6559"
+          "detail": "2xSlipPF=0.70, +5sNet=-1195"
         },
         "G5_DropTop10": {
           "pass": false,
-          "detail": "Drop10PF=0.60(>=1.05)"
-        },
-        "G6_Plateau": {
-          "pass": false,
-          "detail": "Neighbors>=1.20=0%"
-        }
-      }
-    },
-    {
-      "name": "REAL_GAP_UP_FADE_SHORT",
-      "universe": "LARGECAP_68",
-      "dataset_kind": "5m",
-      "N": 22,
-      "PF": 0.44,
-      "Net": -4504.05,
-      "passed_count": 0,
-      "verdict": "REJECT",
-      "gates": {
-        "G1_Sample_OOS": {
-          "pass": false,
-          "detail": "N=22(>=60), OOS_PF=0.44, OOS_Net=-4504"
-        },
-        "G2_Purged_CV6": {
-          "pass": false,
-          "detail": "MedPF=0.44, NegFolds=1"
-        },
-        "G3_DSR": {
-          "pass": false,
-          "detail": "DSR=0.004(>=0.85, trials=38)"
-        },
-        "G4_Exec_Stress": {
-          "pass": false,
-          "detail": "2xSlipPF=0.31, +5sNet=-4603"
-        },
-        "G5_DropTop10": {
-          "pass": false,
-          "detail": "Drop10PF=0.34(>=1.05)"
+          "detail": "Drop10PF=0.55(>=1.05)"
         },
         "G6_Plateau": {
           "pass": false,
