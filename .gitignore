@@ -13,3 +13,5 @@ scripts/ai_strategy_audit.py
 scripts/ai_strategy_audit_report.md
 scripts/v21_code_bughunt_report.md
 .clasp.json
+data/research/*.parquet
+data/research/*.tmp

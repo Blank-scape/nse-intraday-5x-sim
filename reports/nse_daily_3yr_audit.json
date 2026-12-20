@@ -1,0 +1,78 @@
+{
+  "generated_ist": "2026-12-20 10:38:18",
+  "source": "yfinance_1d_unadjusted_plus_adjclose_with_cliff_guard",
+  "parquet_path": "data/research/nse_daily_3yr.parquet",
+  "file_size_mb": 8.66,
+  "rows_total": 77209,
+  "date_min": "2023-01-02",
+  "date_max": "2026-12-18",
+  "nifty_trading_days": 977,
+  "equities_covered": 68,
+  "indices_covered": 12,
+  "missing_or_failed_tickers": [],
+  "low_coverage_symbols": {},
+  "corp_action_cliffs_flagged": 5,
+  "sample_cliffs": [
+    {
+      "date_str": "2023-11-10",
+      "symbol": "IOC",
+      "Gap_Pct": -4.953859762312673,
+      "Corp_Action_Cliff": true
+    },
+    {
+      "date_str": "2026-01-01",
+      "symbol": "TRENT",
+      "Gap_Pct": -33.333331431482236,
+      "Corp_Action_Cliff": true
+    },
+    {
+      "date_str": "2023-04-06",
+      "symbol": "VEDL",
+      "Gap_Pct": -6.917026303220519,
+      "Corp_Action_Cliff": true
+    },
+    {
+      "date_str": "2023-05-30",
+      "symbol": "VEDL",
+      "Gap_Pct": -5.710002846004148,
+      "Corp_Action_Cliff": true
+    },
+    {
+      "date_str": "2026-04-30",
+      "symbol": "VEDL",
+      "Gap_Pct": -62.57755828123859,
+      "Corp_Action_Cliff": true
+    }
+  ],
+  "fii_archive_probe": {
+    "warm_status": 200,
+    "samples": [
+      {
+        "date": "2026-12-14",
+        "status": 200,
+        "bytes": 982
+      },
+      {
+        "date": "2026-12-15",
+        "status": 200,
+        "bytes": 978
+      },
+      {
+        "date": "2026-12-16",
+        "status": 200,
+        "bytes": 980
+      },
+      {
+        "date": "2026-12-17",
+        "status": 200,
+        "bytes": 982
+      },
+      {
+        "date": "2026-12-18",
+        "status": 200,
+        "bytes": 982
+      }
+    ]
+  },
+  "fii_recent_rows": 60
+}

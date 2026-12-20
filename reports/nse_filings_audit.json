@@ -1,0 +1,61 @@
+{
+  "generated_ist": "2026-12-20 10:38:15",
+  "warm_status": 200,
+  "months_requested": 6,
+  "end_date": "2026-12-18",
+  "rows_kept": 1063,
+  "symbols_covered": 68,
+  "catalyst_counts": {
+    "REGULATORY_SHOCK": 465,
+    "EARNINGS": 188,
+    "USFDA": 155,
+    "ORDER_WIN": 128,
+    "CORP_ACTION": 125,
+    "BLOCK_OVERHANG": 2
+  },
+  "windows": [
+    {
+      "from": "19-11-2026",
+      "to": "18-12-2026",
+      "status": 200,
+      "raw_count": 9386,
+      "kept": 94
+    },
+    {
+      "from": "20-10-2026",
+      "to": "18-11-2026",
+      "status": 200,
+      "raw_count": 18647,
+      "kept": 192
+    },
+    {
+      "from": "20-09-2026",
+      "to": "19-10-2026",
+      "status": 200,
+      "raw_count": 15588,
+      "kept": 210
+    },
+    {
+      "from": "21-08-2026",
+      "to": "19-09-2026",
+      "status": 200,
+      "raw_count": 14369,
+      "kept": 83
+    },
+    {
+      "from": "22-07-2026",
+      "to": "20-08-2026",
+      "status": 200,
+      "raw_count": 22583,
+      "kept": 214
+    },
+    {
+      "from": "22-06-2026",
+      "to": "21-07-2026",
+      "status": 200,
+      "raw_count": 16317,
+      "kept": 272
+    }
+  ],
+  "parquet_saved": true
+}
