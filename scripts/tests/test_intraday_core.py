@@ -574,7 +574,7 @@ def test_pr4_5m_parquet_archiver_and_drift(tmp_path):
     from archive_5m_and_drift import append_5m_bars_to_archive, compute_sim_vs_live_drift
 
     drift = compute_sim_vs_live_drift(offline=True)
-    assert drift["contract_schema_version"] == "24.1.0"
+    assert drift["contract_schema_version"] == "24.2.0"
     assert drift["nse_txn_pct"] == 0.0000307
 
     if importlib.util.find_spec("pyarrow") is not None:
@@ -644,6 +644,27 @@ def test_sec_list_mixed_case_header_parser(monkeypatch):
 
     res = fetch_sec_list_bands(FakeSess(), active_syms={"WIPRO", "CUPID"})
     assert res == {"WIPRO": "NO BAND", "CUPID": "20"}
+
+
+def test_v24_2_phase0_operational_fixes(tmp_path):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from quant_factory import _should_skip_non_trading_day, _atomic_write_json
+
+    ist = ZoneInfo("Asia/Kolkata")
+    assert _should_skip_non_trading_day(datetime(2026, 12, 19, 19, 0, tzinfo=ist), force=False)[0] is True
+    assert _should_skip_non_trading_day(datetime(2026, 12, 25, 9, 0, tzinfo=ist), force=False)[0] is True
+    assert _should_skip_non_trading_day(datetime(2026, 12, 19, 19, 0, tzinfo=ist), force=True)[0] is False
+    assert _should_skip_non_trading_day(datetime(2026, 12, 21, 9, 0, tzinfo=ist), force=False)[0] is False
+
+    tgt = tmp_path / "cache.json"
+    _atomic_write_json(tgt, {"ok": True})
+    assert tgt.exists() and not tgt.with_suffix(".json.tmp").exists()
+
+    # anti_ruin_throttle requires equity < 0.985*peak before rolling_pf < 0.85 trips DRAWDOWN_3X
+    assert anti_ruin_throttle(100181.26, rolling_pf=0.43, peak_equity=101521.46)["tier"] == "NORMAL_5X"
+    assert anti_ruin_throttle(99800.0, rolling_pf=0.43, peak_equity=101521.46)["tier"] == "DRAWDOWN_3X"
+    assert anti_ruin_throttle(98500.0, rolling_pf=1.50, peak_equity=101521.46)["tier"] == "DRAWDOWN_3X"
 
 
 

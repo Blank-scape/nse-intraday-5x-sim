@@ -15,6 +15,11 @@ on:
           - premarket
           - preopen
           - archive
+      force:
+        description: "Force execution on weekends or NSE holidays"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -38,7 +43,7 @@ jobs:
 
       - name: Run Layer 1 Quant Factory
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.mode != 'archive'
-        run: python scripts/quant_factory.py --mode "${{ github.event.inputs.mode }}"
+        run: python scripts/quant_factory.py --mode "${{ github.event.inputs.mode }}" ${{ github.event.inputs.force == 'true' && '--force' || '' }}
 
       - name: Run 15:45 IST 5m Parquet Archiver & Sim-vs-Live Drift Audit
         if: github.event_name == 'schedule' || github.event.inputs.mode == 'archive' || github.event.inputs.mode == 'eod'

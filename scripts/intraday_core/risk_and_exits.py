@@ -13,9 +13,9 @@ from .execution_model import estimate_adv_tiered_exec_cost
 
 def anti_ruin_throttle(equity: float, rolling_pf: float = 1.2, peak_equity: float = 100000.0) -> Dict[str, Any]:
     """
-    HWM-Based Survival Leverage & Size Throttle (prevents ruin at any capital scale):
-    - DD > -2.5% from HWM: Full 5x Engine (1R = 1.0x base risk, 3 slots)
-    - DD -2.5% to -6.0%: Drawdown Mode (3x leverage ceiling, 0.60R, max 1 slot)
+    HWM-Based Survival Leverage & Size Throttle (v24.2 parity with Code.gs):
+    - DD > -2.5% from HWM (and not [equity < 0.985*peak and rolling_pf < 0.85]): Full 5x Engine
+    - DD -2.5% to -6.0% OR (equity < 0.985*peak and rolling_pf < 0.85): Drawdown Mode (3x lev, 0.60R, max 1 slot)
     - DD <= -6.0%: PAPER_AUDIT_ONLY (0 capital at risk)
     """
     ref_peak = max(100000.0, peak_equity, equity)
@@ -27,7 +27,7 @@ def anti_ruin_throttle(equity: float, rolling_pf: float = 1.2, peak_equity: floa
             "max_slots": 0,
             "paper_only": True,
         }
-    if equity < ref_peak * 0.975:
+    if equity < ref_peak * 0.975 or (equity < ref_peak * 0.985 and rolling_pf < 0.85):
         return {
             "tier": "DRAWDOWN_3X",
             "max_leverage": 3.0,
@@ -35,11 +35,10 @@ def anti_ruin_throttle(equity: float, rolling_pf: float = 1.2, peak_equity: floa
             "max_slots": 1,
             "paper_only": False,
         }
-    pf_mult = 0.75 if rolling_pf < 0.85 else 1.0
     return {
         "tier": "NORMAL_5X",
         "max_leverage": 5.0,
-        "risk_mult": pf_mult,
+        "risk_mult": 1.0,
         "max_slots": 3,
         "paper_only": False,
     }
@@ -206,7 +205,6 @@ def simulate_trade_honest(
 
     rem_qty = qty_init
     t1_booked = False
-    eod_trimmed = False
     risk_shielded = False
     peak_fav = fill_px
     peak_adv = fill_px
@@ -271,13 +269,7 @@ def simulate_trade_honest(
             else:
                 break
 
-        # 4. EOD 14:55 Trim (only trims positive open runners so losing positions aren't split twice)
-        if m >= 895 and not eod_trimmed and rem_qty >= 6 and cur_r_at(cl) >= 0.50:
-            trim_q = int(math.floor((rem_qty * 0.5) / 2.0)) * 2
-            if trim_q >= 2 and (rem_qty - trim_q) >= 2:
-                realized_legs.append((trim_q, cl, "EOD_1455_TRIM", m))
-                rem_qty -= trim_q
-                eod_trimmed = True
+        # 4. EOD 14:55 partial trim removed in v24.1+ (eod_front_run_trim_enabled: false)
 
         # 5. NSE Band Wall check while profitable -> book runner / tighten sharply
         day_chg_now = ((cl - prev_close) / prev_close) * 100.0 if prev_close > 0 else 0.0

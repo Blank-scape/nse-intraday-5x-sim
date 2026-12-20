@@ -1,8 +1,8 @@
 /**
  * ============================================================================
- * PRODUCTION v24.1 APEX-PRIME - PURE INTRADAY 5X LONG/SHORT ENGINE
+ * PRODUCTION v24.2 APEX-PRIME - PURE INTRADAY 5X LONG/SHORT ENGINE
  * ----------------------------------------------------------------------------
- * Contract:     config/strategy_contract.json (schema_version 24.1.0)
+ * Contract:     config/strategy_contract.json (schema_version 24.2.0)
  * Architecture: Single Heartbeat (Exits FIRST -> Detached 5m Scan -> Locked Commit)
  *               Zero Hot-Path AI | 08:45 IST Pre-Market P0B FrameCheck
  * Sizing:       Clamped [650, 1100] Risk | 125k Max Notional | 1R>=5x & T1>=8x
@@ -24,7 +24,7 @@ if (typeof module !== "undefined" && typeof require !== "undefined" && typeof gl
 // Use hoisted getStrategyContract_() so Code.gs can sit at file #1 in GAS V8 without TDZ on STRATEGY_CONTRACT.
 const _SC = getStrategyContract_();
 
-const ENGINE_VERSION = "v24.1-APEX-PRIME";
+const ENGINE_VERSION = "v24.2-APEX-PRIME";
 const TIMEZONE_IST = "Asia/Kolkata";
 const STARTING_CAPITAL_INR = 100000;
 
@@ -123,6 +123,11 @@ const GUARDRAILS = Object.freeze({
   CASH_SHIELD_EXIT_CONSEC_BARS: _SC.regime_and_risk.cash_shield_exit_consec_bars,
   FLASH_SPIKE_ATR_MULT: _SC.regime_and_risk.flash_spike_atr_mult,
   FLASH_SPIKE_WICK_PCT: _SC.regime_and_risk.flash_spike_wick_pct,
+  ROLLING_PF_WINDOW: _SC.regime_and_risk.hwm_throttle.rolling_pf_window,
+  ROLLING_PF_MIN_TRADES: _SC.regime_and_risk.hwm_throttle.rolling_pf_min_trades,
+  ROLLING_PF_THRESHOLD: _SC.regime_and_risk.hwm_throttle.rolling_pf_threshold,
+  ROLLING_PF_START_DATE: _SC.regime_and_risk.hwm_throttle.rolling_pf_start_date,
+  ROLLING_PF_EQ_DD_GATE: _SC.regime_and_risk.hwm_throttle.rolling_pf_eq_dd_gate,
   GAP_EXHAUSTION_ATR_MULT: 0.85,
   BASIS_SHOCK_BPS: 150,
   MWPL_BAN_WARN_PCT: 88.0,
@@ -2060,7 +2065,7 @@ function antiRuinThrottle_(equity, peakEquity, dashCtrls, rollingPf) {
 
   if (equity < (refPk * 0.94)) {
     tier = "SURVIVAL_PAPER_AUDIT"; maxLev = 1; riskMult = 0; maxSlots = 0; paperOnly = true;
-  } else if (equity < (refPk * 0.975) || (Number.isFinite(rollingPf) && rollingPf < 0.85)) {
+  } else if (equity < (refPk * 0.975) || (equity < (refPk * (GUARDRAILS.ROLLING_PF_EQ_DD_GATE || 0.985)) && Number.isFinite(rollingPf) && rollingPf < (GUARDRAILS.ROLLING_PF_THRESHOLD || 0.85))) {
     tier = "DRAWDOWN_3X"; maxLev = 3; riskMult = 0.60; maxSlots = 1;
   }
 
@@ -2689,9 +2694,9 @@ function callGeminiPersona_(personaId, promptText, isHeavy, maxTokensOverride) {
 
   const defaultTok = personaId === "P0B_THESIS" ? 3200 : (personaId === "P0B_MIDDAY" ? 1400 : (isHeavy ? 1800 : 800));
   const maxOut = Number(maxTokensOverride || defaultTok);
-  const deadlineMs = startMs + (isHeavy ? 65000 : 36000);
-  const perCallCapSec = isHeavy ? 25 : 14;
-  const maxPasses = keys.length > 1 ? 2 : 1;
+  const deadlineMs = startMs + (isHeavy ? 180000 : 36000);
+  const perCallCapSec = isHeavy ? 30 : 14;
+  const maxPasses = keys.length > 1 ? 2 : 2;
   const baseMin = Math.floor(Date.now() / 60000);
   let lastFailReason = "UNKNOWN";
 
@@ -2709,14 +2714,19 @@ function callGeminiPersona_(personaId, promptText, isHeavy, maxTokensOverride) {
         const keyIdx = (baseMin + m + k + (pass * ladder.length)) % keys.length;
         const slotKey = "k" + keyIdx + "_" + model;
         if (Number(rpdState.counts[slotKey] || 0) >= GUARDRAILS.PER_KEY_RPD_CAP) { lastFailReason = "RPD_CAP"; continue; }
-        if (cache && (cache.get("CD_429_" + keyIdx + "_" + model) || cache.get("CD_404_" + keyIdx + "_" + model) || cache.get("CD_TO_" + keyIdx + "_" + model))) { lastFailReason = "COOLDOWN_SKIP"; continue; }
+        if (pass === 0 && cache && (cache.get("CD_429_" + keyIdx + "_" + model) || cache.get("CD_404_" + keyIdx + "_" + model) || cache.get("CD_TO_" + keyIdx + "_" + model))) { lastFailReason = "COOLDOWN_SKIP"; continue; }
 
         const genCfg = { maxOutputTokens: maxOut, responseMimeType: "application/json" };
-        if (model.indexOf("gemini-4-") !== -1) {
-          genCfg.thinkingConfig = { thinkingLevel: "low" };
+        if (pass === 0) {
+          if (model.indexOf("gemini-4-") !== -1) {
+            genCfg.thinkingConfig = { thinkingLevel: "low" };
+          } else {
+            genCfg.temperature = isHeavy ? 0.2 : 0.1;
+            genCfg.thinkingConfig = { thinkingLevel: personaId === "P0B_THESIS" ? "low" : (isHeavy ? "low" : "minimal") };
+          }
         } else {
+          // Retry pass strips thinkingConfig so stalled thinking endpoints respond quickly
           genCfg.temperature = isHeavy ? 0.2 : 0.1;
-          genCfg.thinkingConfig = { thinkingLevel: personaId === "P0B_THESIS" ? "medium" : (isHeavy ? "low" : "minimal") };
         }
         const body = { contents: [{ role: "user", parts: [{ text: promptText }] }], generationConfig: genCfg };
 
@@ -3050,7 +3060,14 @@ function resolveFiiPack_(quantCachePack, dateStr, fetchLive, cache, ss) {
   return fetchLive ? fetchNseFiiParticipantOi_(cache, ss) : readJsonStateStore_(ss, "NSE_FII_NET", { fiiNetCr: 0 });
 }
 
-function triggerGithubQuantEod1900() { return triggerGithubQuantFactory("eod"); }
+function triggerGithubQuantEod1900(nowDateOpt) {
+  const clk = getIstClock_(nowDateOpt);
+  if (!clk.isWeekday || NSE_HOLIDAYS[clk.dateStr]) {
+    Logger.log("Skipping EOD GH dispatch on non-trading day: " + clk.dateStr);
+    return { ok: false, skipped: true, status: 0, reason: "WEEKEND_OR_HOLIDAY" };
+  }
+  return triggerGithubQuantFactory("eod");
+}
 function triggerGithubQuantPremarketManual() {
   const res = triggerGithubQuantFactory("premarket");
   try { SpreadsheetApp.getActiveSpreadsheet().toast("GH Dispatch: HTTP " + res.status + (res.reason ? (" (" + res.reason + ")") : ""), "Quant Factory", 8); } catch (e) {}
@@ -3109,7 +3126,7 @@ function masterHeartbeat1m_(isManual, forceScan, opts) {
   const dueGh0911 = clock.hhmm >= 911 && clock.hhmm <= 914 && !sys.gh0911;
   const p0bSpacingOk = Number(sys.p0bAttempts || 0) < 3 && ((clock.totalMinutes - Number(sys.lastP0bTryMin == null ? -999 : sys.lastP0bTryMin)) >= 5);
   const hasGhPat = Boolean(String(props.getProperty(PROP_KEYS.GITHUB_PAT) || "").trim());
-  const ghWaitDone = !hasGhPat || !sys.gh0810 || sys.ghCacheReady || clock.hhmm >= 855;
+  const ghWaitDone = !hasGhPat || sys.ghCacheReady || clock.hhmm >= 855;
   const dueP0B = clock.hhmm >= GUARDRAILS.PRE_OPEN_THESIS_HHMM && clock.hhmm < 925 && !sys.w0845 && ghWaitDone && p0bSpacingOk;
   const dueHealth0905 = !sys.health0905Logged && clock.hhmm >= 905 && clock.hhmm <= 915 && (!sys.ghCacheReady || !sys.w0845 || sys.quantCacheDate !== clock.dateStr);
   const dueGap0913 = clock.hhmm >= GUARDRAILS.GAP_PRELIM_HHMM && clock.hhmm < 915 && !sys.w0913;
@@ -3502,10 +3519,14 @@ function masterHeartbeat1m_(isManual, forceScan, opts) {
     const needFullScan = withinBudget && !forceFlattenPre && !dueAudit && (is5mMark || dueGap0913 || dueGap0916);
     if (!needFullScan || !ss) return;
 
-    // Idle-afternoon API guard: when 0 open positions & (max trades exhausted OR circuit breaker), poll only ^NSEI/^INDIAVIX every 15m
+    // Idle-afternoon API guard: when 0 open positions & (max trades exhausted OR circuit breaker OR past E1 window in E1-only mode), poll only ^NSEI/^INDIAVIX every 15m
+    const e2Enabled = Boolean(_SC.signals_and_playbooks.e2_vwap_reload && _SC.signals_and_playbooks.e2_vwap_reload.enabled);
+    const e3Enabled = Boolean(_SC.signals_and_playbooks.e3_pm_momentum && _SC.signals_and_playbooks.e3_pm_momentum.enabled);
+    const e1EndMin = Number((_SC.signals_and_playbooks.e1_orb_drive && _SC.signals_and_playbooks.e1_orb_drive.end_min_ist) || 630);
+    const postEntryWindowIdle = !e2Enabled && !e3Enabled && clock.totalMinutes > e1EndMin;
     const gateIdleLast = readJsonStateStore_(ss, "LAST_GATE_STATE", null);
     const idleExhausted = !isManual && !dueGap0913 && !dueGap0916 && activeOpenCountExit === 0 &&
-      gateIdleLast && gateIdleLast.date === clock.dateStr && (gateIdleLast.tradesExhausted || gateIdleLast.hardBreaker);
+      (postEntryWindowIdle || (gateIdleLast && gateIdleLast.date === clock.dateStr && (gateIdleLast.tradesExhausted || gateIdleLast.hardBreaker)));
     if (idleExhausted) {
       if ((clock.totalMinutes % 15) === 0) {
         const idleIdx = batchFetchYahoo5m5d_(["^NSEI", "^INDIAVIX"], [], cache, ss, clock);
@@ -3936,7 +3957,15 @@ function auditAndVerifyP0Cards_(rawCards, newsPack, quantCache, sessionTag, secM
 }
 
 function runP0BPreMarketThesis_(ss, clock, cache, props) {
-  const rawQuantCache = loadQuantCacheFromSheet_(ss);
+  let rawQuantCache = loadQuantCacheFromSheet_(ss);
+  if ((!rawQuantCache || rawQuantCache.asOfDate !== clock.dateStr) && typeof fetchQuantDailyCache === "function") {
+    try {
+      const ghAuto = fetchQuantDailyCache();
+      if (ghAuto && ghAuto.ok && ghAuto.asOfDate === clock.dateStr) {
+        rawQuantCache = loadQuantCacheFromSheet_(ss);
+      }
+    } catch (eGhP0) { Logger.log("P0B auto cache pull err: " + eGhP0.message); }
+  }
   const quantCache = (rawQuantCache && rawQuantCache.asOfDate === clock.dateStr)
     ? rawQuantCache
     : { asOfDate: "", stocksBySymbol: {}, modelParams: {}, foBanMap: {}, catalystEvents: [], satelliteSymbols: [], officialIndexPrevClose: {}, fiiData: null, secList: {}, officialStockPrevClose: {}, dailyAtrMap: {}, ret3dMap: {} };
@@ -4033,8 +4062,9 @@ function runP0BPreMarketThesis_(ss, clock, cache, props) {
     }
     thSh.getRange(11, 1, 15, 8).setValues(out);
   }
+  const aiDiag = " | ms=" + Number(ai1.latencyMs || 0) + (ai1.ok ? "" : (" | Err=" + String(ai1.errorDetail || ai1.model || "FAIL").slice(0, 60)));
   const summaryMsg = "Bias=" + (d1.session_bias || "NEUTRAL") + "(" + Number(d1.index_surety_pct || 0) + "%) | FrameCheck_OK=" +
-    finalCards.length + " | Traps=" + Object.keys(trapBlacklist).length + " | Strip=" + accAudit.stripped.length;
+    finalCards.length + " | Traps=" + Object.keys(trapBlacklist).length + " | Strip=" + accAudit.stripped.length + aiDiag;
   logAiTelemetry_(ss, props, clock, "P0B_FORENSIC_1SHOT", ai1.model, "THESIS_PREP", summaryMsg + " | " + preMacroStr);
   return { ok: Boolean(ai1.ok || ai1.model === "ABSTAIN_NO_KEYS"), cards: finalCards, stripped: accAudit.stripped, trapBlacklist: trapBlacklist };
 }
@@ -4332,17 +4362,24 @@ function summarizeDayLedgerStats_(rows, col, dateStr, ticketRows, ticketCol) {
   };
 }
 
-function computeRollingPf_(rows, col) {
+function computeRollingPf_(rows, col, startDateOpt) {
   if (!rows || rows.length === 0 || !col) return 1.5;
+  const startDate = String(startDateOpt != null ? startDateOpt : (GUARDRAILS.ROLLING_PF_START_DATE || "")).trim();
+  const winSize = Math.max(1, Number(GUARDRAILS.ROLLING_PF_WINDOW || 20));
+  const minTrades = Math.max(1, Number(GUARDRAILS.ROLLING_PF_MIN_TRADES || 15));
   const orderIds = [], byBaseId = {};
   for (let i = 0; i < rows.length; i++) {
     const rawId = String(rows[i][col.Trade_ID] || "").trim().replace(/(_P1|_EOD1455|_FINAL)$/, "");
     if (!rawId) continue;
+    if (startDate && col.Session_Date != null) {
+      const sDate = ymd_(rows[i][col.Session_Date]);
+      if (sDate && sDate < startDate) continue;
+    }
     if (!Object.prototype.hasOwnProperty.call(byBaseId, rawId)) { byBaseId[rawId] = 0; orderIds.push(rawId); }
     byBaseId[rawId] += numSanitize_(rows[i][col.Net_PnL], 0);
   }
-  const recent = orderIds.slice(-10);
-  if (recent.length < 8) return 1.5;
+  const recent = orderIds.slice(-winSize);
+  if (recent.length < minTrades) return 1.5;
   let grossWin = 0, grossLoss = 0;
   for (let j = 0; j < recent.length; j++) {
     const p = byBaseId[recent[j]];
@@ -4767,6 +4804,26 @@ function runEodAuditWorkflow_(ss, clock, marketData) {
       }
     }
     if (!updated) jSh.appendRow(jRow);
+  }
+
+  // Auto-clear CLOSED legacy/today rows from Active_Trade_Tickets and reset formatting cleanly
+  if (tickSh && tc && tRows.length > 0) {
+    try {
+      const keepRows = tRows.filter(function (r) {
+        const tid = String(r[tc.Trade_ID] || "").trim();
+        const st = String(r[tc.Status] || "").trim().toUpperCase();
+        return Boolean(tid) && st !== "CLOSED" && st !== "CANCELLED";
+      });
+      if (keepRows.length !== tRows.length) {
+        const tColsClr = Math.max(21, tickSh.getLastColumn());
+        const clearRng = tickSh.getRange(5, 1, tRows.length, tColsClr);
+        clearRng.clearContent();
+        if (typeof clearRng.clearFormat === "function") clearRng.clearFormat();
+        if (keepRows.length > 0) {
+          tickSh.getRange(5, 1, keepRows.length, keepRows[0].length).setValues(keepRows);
+        }
+      }
+    } catch (eClr) { Logger.log("EOD ticket cleanup err: " + eClr.message); }
   }
 
   logAiTelemetry_(ss, PropertiesService.getScriptProperties(), clk, "EOD_AUDIT", "SYSTEM", "AUDIT_OK",

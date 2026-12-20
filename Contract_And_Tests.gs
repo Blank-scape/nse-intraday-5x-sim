@@ -6,14 +6,14 @@
  * ============================================================================
  */
 
-const CONTRACT_SCHEMA_VERSION = "24.1.0";
+const CONTRACT_SCHEMA_VERSION = "24.2.0";
 
 const STRATEGY_CONTRACT = getStrategyContract_();
 
 function getStrategyContract_() {
   return Object.freeze({
-    schema_version: "24.1.0",
-  engine_version: "v24.1-APEX-PRIME",
+    schema_version: "24.2.0",
+  engine_version: "v24.2-APEX-PRIME",
   timezone: "Asia/Kolkata",
   rounding: {
     price_decimals: 2,
@@ -122,6 +122,11 @@ function getStrategyContract_() {
     hwm_throttle: {
       normal_dd_gt: -0.025,
       drawdown_3x_dd_gt: -0.060,
+      rolling_pf_window: 20,
+      rolling_pf_min_trades: 15,
+      rolling_pf_threshold: 0.85,
+      rolling_pf_start_date: "2026-12-16",
+      rolling_pf_eq_dd_gate: 0.985,
       normal: { max_leverage: 5, risk_mult: 1.0, max_slots: 3 },
       drawdown_3x: { max_leverage: 3, risk_mult: 0.60, max_slots: 1 },
       survival: { max_leverage: 1, risk_mult: 0.0, max_slots: 0, paper_only: true }

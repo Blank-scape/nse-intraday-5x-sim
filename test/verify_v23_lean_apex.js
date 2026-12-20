@@ -231,11 +231,11 @@ function build5mBars(dateStr, basePx, fn, count, prevDayDate, prevBasePx) {
 }
 
 function runAll() {
-  console.log("=== v24.1 APEX-PRIME VERIFICATION SUITE ===");
+  console.log("=== v24.2 APEX-PRIME VERIFICATION SUITE ===");
 
   // TEST 1: Lean 7-Tab Contract & Zero Bloat Verification
   engine.runPreflightSuite_();
-  assert.strictEqual(engine.ENGINE_VERSION, "v24.1-APEX-PRIME");
+  assert.strictEqual(engine.ENGINE_VERSION, "v24.2-APEX-PRIME");
   assert.strictEqual(Object.keys(contract.TAB_SCHEMAS).length, 7);
   assert.strictEqual(engine.scoreMetaAndBetaV22_, undefined, "Dead Meta-L2 must be removed");
   assert.strictEqual(engine.logShadowP3Event_, undefined, "Dead Shadow P3 must be removed");
@@ -978,10 +978,10 @@ function runAll() {
   // Simulate GAS V8 bundle where Code.gs (File #1) runs before Contract_And_Tests.gs (File #2) without require()
   vm.runInContext(codeSrc + "\n;\n" + contractSrc, gasSandbox);
   const gasExports = vm.runInContext("({ ENGINE_VERSION, GUARDRAILS, NSE_HOLIDAYS, STRATEGY_CONTRACT, runPreflightSuite_ })", gasSandbox);
-  assert.strictEqual(gasExports.ENGINE_VERSION, "v24.1-APEX-PRIME", "GAS V8 File-#1 load must evaluate ENGINE_VERSION without TDZ");
+  assert.strictEqual(gasExports.ENGINE_VERSION, "v24.2-APEX-PRIME", "GAS V8 File-#1 load must evaluate ENGINE_VERSION without TDZ");
   assert(gasExports.GUARDRAILS && gasExports.GUARDRAILS.SL_MIN_PCT === 0.0085, "GAS V8 File-#1 load must initialize GUARDRAILS via hoisted getStrategyContract_()");
   assert(gasExports.NSE_HOLIDAYS && gasExports.NSE_HOLIDAYS["2026-01-26"] === true, "GAS V8 File-#1 load must initialize NSE_HOLIDAYS");
-  assert.strictEqual(gasExports.STRATEGY_CONTRACT.engine_version, "v24.1-APEX-PRIME", "STRATEGY_CONTRACT must also initialize cleanly in File-#2");
+  assert.strictEqual(gasExports.STRATEGY_CONTRACT.engine_version, "v24.2-APEX-PRIME", "STRATEGY_CONTRACT must also initialize cleanly in File-#2");
   assert.strictEqual(gasExports.runPreflightSuite_(), true, "runPreflightSuite_ must pass in GAS V8 File-#1 -> File-#2 load order");
 
   const t25Env = installMockEnv({ engineMode: "AUTO_LIVE", initialProps: { GEMINI_API_KEYS: "AIzaT25Key" } });
@@ -1144,7 +1144,7 @@ function runAll() {
     assert.strictEqual(httpCallsIdle, 0, "Idle exhausted afternoon (non-15m mark) must make 0 HTTP calls");
 
     const p0bRes26 = engine.runP0BPreMarketThesis_(v26Env.ss, engine.getIstClock_(new Date("2026-12-01T08:45:00+05:30")), v26Env.cache, v26Env.props);
-    assert.strictEqual(seenP0bThinking, "medium", "P0B_THESIS must use thinkingLevel=medium on Flash");
+    assert.strictEqual(seenP0bThinking, "low", "P0B_THESIS must use thinkingLevel=low on Flash (v24.2)");
     assert.strictEqual(seenP0bMaxTok, 3200, "P0B_THESIS must allocate 3200 output tokens");
     assert.strictEqual(p0bRes26.cards.length, 1);
     assert.strictEqual(p0bRes26.cards[0].tier, "TIER_1_EVENT", "HIGH materiality + fresh + bear_counter_thesis -> TIER_1_EVENT");
@@ -1211,7 +1211,73 @@ function runAll() {
   }
   console.log("[PASS] Test 27: Morning TV filter fix (no relVol/Value.Traded cutoff) & fallback padding verified.");
 
-  console.log("\nALL 27 v24.1 APEX-PRIME SUITES PASSED (0 FAILURES).");
+  // === TEST 28: v24.2 Phase 0 Operational Hotfix Regression Suite ===
+  const v28Env = installMockEnv({ engineMode: "AUTO_LIVE" });
+  try {
+    assert.strictEqual(engine.ENGINE_VERSION, "v24.2-APEX-PRIME");
+
+    // 28A: Weekend / Holiday guard on triggerGithubQuantEod1900()
+    const wkRes = engine.triggerGithubQuantEod1900(new Date("2026-12-19T19:00:00+05:30")); // Saturday
+    assert.strictEqual(wkRes.skipped, true);
+    assert.strictEqual(wkRes.reason, "WEEKEND_OR_HOLIDAY");
+    const holRes = engine.triggerGithubQuantEod1900(new Date("2026-12-25T19:00:00+05:30")); // Christmas NSE holiday
+    assert.strictEqual(holRes.skipped, true);
+
+    // 28B: Rolling PF window=20, min=15, start_date=2026-12-16 & antiRuinThrottle_ 0.985 eq gate
+    const lCol28 = { Trade_ID: 0, Session_Date: 1, Net_PnL: 2 };
+    const legacyBad = [];
+    for (let i = 0; i < 12; i++) legacyBad.push(["T_OLD_" + i, "2026-12-10", -500]);
+    assert.strictEqual(engine.computeRollingPf_(legacyBad, lCol28), 1.5, "Pre-2026-12-16 legacy trades must not pollute v24.1+ rolling PF");
+    const new14 = [];
+    for (let i = 0; i < 14; i++) new14.push(["T_NEW_" + i, "2026-12-16", -200]);
+    assert.strictEqual(engine.computeRollingPf_(new14, lCol28), 1.5, "<15 post-Dec-16 trades must return neutral 1.5");
+    const new15 = new14.concat([["T_NEW_14", "2026-12-17", -200]]);
+    assert.strictEqual(engine.computeRollingPf_(new15, lCol28), 0.0, "15 losing trades post-Dec-16 should compute PF=0.0");
+    assert.strictEqual(engine.antiRuinThrottle_(100181.26, 101521.46, null, 0.43).tier, "NORMAL_5X", "DD -1.32% (> -1.5%) must NOT trip DRAWDOWN_3X on PF alone");
+    assert.strictEqual(engine.antiRuinThrottle_(99800.0, 101521.46, null, 0.43).tier, "DRAWDOWN_3X", "DD -1.70% (< -1.5%) WITH PF<0.85 must trip DRAWDOWN_3X");
+    assert.strictEqual(engine.antiRuinThrottle_(98500.0, 101521.46, null, 1.50).tier, "DRAWDOWN_3X", "Hard -2.5% HWM breaker must stay intact");
+
+    // 28C: Post-E1 afternoon idle cutoff (E2/E3 disabled, openCount=0, >10:30 IST -> 0 stock/TV HTTP fetches)
+    let afternoonStockFetches = 0;
+    v28Env.setHttpRouter((url) => {
+      if (url.includes("tradingview") || url.includes("finance.yahoo") || url.includes("news.google")) afternoonStockFetches++;
+      return { code: 200, body: "{}" };
+    });
+    engine.masterHeartbeat1m_(false, false, { nowDate: new Date("2026-12-18T11:05:00+05:30") });
+    assert.strictEqual(afternoonStockFetches, 0, "E1-only mode past 10:30 IST with 0 open positions must skip TV/Yahoo/RSS on non-15m mark");
+
+    // 28D: P0B retry pass strips thinkingConfig & logs errorDetail/ms
+    v28Env.props.setProperty("GEMINI_API_KEYS", "test-key-1");
+    const seenThinkingFlags = [];
+    v28Env.setHttpRouter((url, opts) => {
+      if (url.includes("generativelanguage.googleapis.com")) {
+        const b = JSON.parse(opts.payload);
+        seenThinkingFlags.push(Boolean(b.generationConfig && b.generationConfig.thinkingConfig));
+        return { code: 503, body: "{}" };
+      }
+      return { code: 200, body: "{}" };
+    });
+    const p0Fail = engine.callGeminiPersona_("P0B_THESIS", "ping", true, 3200);
+    assert.strictEqual(p0Fail.ok, false);
+    assert(seenThinkingFlags.includes(true) && seenThinkingFlags.includes(false), "Retry pass must strip thinkingConfig");
+    assert(String(p0Fail.errorDetail || "").includes("HTTP_503"), "errorDetail must capture exact failure code");
+
+    // 28E: EOD audit clears CLOSED rows from Active_Trade_Tickets while preserving OPEN rows
+    const tSh28 = v28Env.ss.getSheetByName("Active_Trade_Tickets");
+    const tHdr28 = tSh28.getRange(4, 1, 1, 21).getValues()[0];
+    const rowClosed = new Array(21).fill(""); rowClosed[0] = "20261211_BPCL_LONG_176"; rowClosed[15] = "CLOSED"; rowClosed[2] = "BPCL";
+    const rowOpen = new Array(21).fill(""); rowOpen[0] = "20261221_LT_LONG_001"; rowOpen[15] = "OPEN"; rowOpen[2] = "LT";
+    tSh28.getRange(5, 1, 2, 21).setValues([rowClosed, rowOpen]);
+    engine.runEodAuditWorkflow_(v28Env.ss, engine.getIstClock_(new Date("2026-12-21T15:46:00+05:30")), {});
+    const afterT = tSh28.getRange(5, 1, 2, 21).getValues();
+    assert.strictEqual(String(afterT[0][0]), "20261221_LT_LONG_001", "OPEN row must remain after EOD ticket cleanup");
+    assert.strictEqual(String(afterT[1][0]), "", "CLOSED row must be cleared after EOD ticket cleanup");
+  } finally {
+    v28Env.restore();
+  }
+  console.log("[PASS] Test 28: v24.2 weekend guard, rolling PF 20/15/Dec16, 0.985 eq gate, E1 afternoon idle, P0B retry & EOD ticket cleanup verified.");
+
+  console.log("\nALL 28 v24.2 APEX-PRIME SUITES PASSED (0 FAILURES).");
 }
 
 runAll();

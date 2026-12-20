@@ -1006,21 +1006,60 @@ def build_quant_daily_cache(
         "stocks": stocks_rows,
     }
     target_path = Path(out_path) if out_path else CACHE_JSON_PATH
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    target_path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    if not offline and target_path.exists() and (not str(bhav_date or "").strip() or len(sec_list_map) < 50):
+        print(f"REFUSE_OVERWRITE_EMPTY_CACHE | bhav_date={bhav_date!r} | sec_list_len={len(sec_list_map)} | keeping existing {target_path.name}")
+        return payload
+    _atomic_write_json(target_path, payload)
     return payload
 
 
+def _load_nse_holidays() -> set[str]:
+    cfg_path = ROOT_DIR / "config" / "strategy_contract.json"
+    if not cfg_path.exists():
+        return set()
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        return set(data.get("calendar", {}).get("nse_holidays", []) or [])
+    except Exception:
+        return set()
+
+
+def _should_skip_non_trading_day(now_ist: datetime, force: bool = False) -> Tuple[bool, str]:
+    if force:
+        return False, ""
+    if now_ist.weekday() >= 5:
+        return True, f"WEEKEND({now_ist.strftime('%a %Y-%m-%d')})"
+    d_str = now_ist.strftime("%Y-%m-%d")
+    if d_str in _load_nse_holidays():
+        return True, f"NSE_HOLIDAY({d_str})"
+    return False, ""
+
+
+def _atomic_write_json(target_path: Path, payload: Dict[str, Any]) -> None:
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target_path.with_suffix(target_path.suffix + ".tmp")
+    tmp_path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    tmp_path.replace(target_path)
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="NSE Layer 1 Quant Daily Factory (v22.0)")
+    parser = argparse.ArgumentParser(description="NSE Layer 1 Quant Daily Factory (v24.2)")
     parser.add_argument("--mode", choices=["eod", "premarket", "preopen"], default="premarket")
     parser.add_argument("--offline", action="store_true", help="Use local yf_v21_nse5m_cache.pkl instead of live HTTP")
     parser.add_argument("--as-of-date", default=None, help="Override cutoff YYYY-MM-DD (strictly T-1 features)")
+    parser.add_argument("--force", action="store_true", help="Allow running on weekends/NSE holidays")
     args = parser.parse_args()
+
+    now_ist = datetime.now(IST)
+    if not args.offline and not args.as_of_date:
+        skip, reason = _should_skip_non_trading_day(now_ist, force=args.force)
+        if skip:
+            print(f"Quant Factory SKIPPED | mode={args.mode} | reason={reason} (pass --force to override)")
+            return
 
     out = build_quant_daily_cache(mode=args.mode, offline=args.offline, as_of_date=args.as_of_date)
     idx_cnt = len(out["model_params"].get("official_index_prev_close", {}))
-    print(f"Quant Factory OK | mode={out['mode']} | as_of={out['as_of_date']} | stocks={len(out['stocks'])} | idx_closes={idx_cnt} | size_bytes={CACHE_JSON_PATH.stat().st_size}")
+    print(f"Quant Factory OK | mode={out['mode']} | as_of={out['as_of_date']} | bhav={out['bhav_date']} | sec_list={len(out['model_params'].get('sec_list', {}))} | stocks={len(out['stocks'])} | idx_closes={idx_cnt} | size_bytes={CACHE_JSON_PATH.stat().st_size}")
 
 
 if __name__ == "__main__":
