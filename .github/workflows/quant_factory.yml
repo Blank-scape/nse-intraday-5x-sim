@@ -47,6 +47,9 @@ jobs:
 
       - name: Run 15:45 IST 5m Parquet Archiver & Sim-vs-Live Drift Audit
         if: github.event_name == 'schedule' || github.event.inputs.mode == 'archive' || github.event.inputs.mode == 'eod'
+        env:
+          INTRADAY_BRIDGE_URL: ${{ secrets.INTRADAY_BRIDGE_URL }}
+          INTRADAY_BRIDGE_SECRET: ${{ secrets.INTRADAY_BRIDGE_SECRET }}
         run: python scripts/archive_5m_and_drift.py --archive --drift-check
 
       - name: Run Cross-Language & Core Unit Verification

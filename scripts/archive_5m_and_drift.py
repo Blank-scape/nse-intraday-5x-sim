@@ -1,20 +1,24 @@
 """
-Daily 15:45 IST 5m Parquet Archiver & 16:00 IST Sim-vs-Live Drift Auditor.
-Grows `data/nse_5m_archive.parquet` across regimes using yfinance 5m bars
-and emits `cache/sim_vs_live_drift.json` verifying contract alignment.
+Daily 15:45 IST 5m Parquet Archiver & 16:00 IST Sim-vs-Live Drift Auditor (v24.2).
+Grows `data/nse_5m_archive.parquet` across regimes using yfinance 5m bars,
+pulls live executed Sheet trades via the zero-GCP Apps Script bridge when
+`INTRADAY_BRIDGE_URL` and `INTRADAY_BRIDGE_SECRET` are configured, and emits
+`cache/sim_vs_live_drift.json`.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+import requests
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "scripts"))
@@ -91,11 +95,90 @@ def fetch_live_5m_window(period: str = "5d") -> Dict[str, pd.DataFrame]:
     return out
 
 
-def compute_sim_vs_live_drift(offline: bool = False) -> Dict[str, Any]:
+def fetch_bridge_state(bridge_url: Optional[str] = None, bridge_secret: Optional[str] = None, timeout: int = 20) -> Dict[str, Any]:
+    """Fetch read-only live Sheet state from SheetBridge.gs (zero silent mocking)."""
+    url = str(bridge_url or os.environ.get("INTRADAY_BRIDGE_URL", "")).strip()
+    secret = str(bridge_secret or os.environ.get("INTRADAY_BRIDGE_SECRET", "")).strip()
+    if not url or not secret:
+        return {"ok": False, "reason": "BRIDGE_SECRETS_NOT_SET"}
+    try:
+        r = requests.get(url, params={"action": "export_state", "token": secret}, timeout=timeout)
+        if r.status_code != 200:
+            return {"ok": False, "reason": f"HTTP_{r.status_code}"}
+        payload = r.json()
+        if not isinstance(payload, dict) or not payload.get("ok"):
+            return {"ok": False, "reason": str(payload.get("error", "INVALID_BRIDGE_RESPONSE"))}
+        return payload
+    except Exception as exc:
+        return {"ok": False, "reason": f"EXC_{type(exc).__name__}:{str(exc)[:80]}"}
+
+
+def analyze_live_trade_drift(ledger_rows: List[Dict[str, Any]], archive_df: Optional[pd.DataFrame]) -> Dict[str, Any]:
+    """Compare executed live Sheet trades against archived 5m bar opens for slippage & latency drift."""
+    latencies: List[float] = []
+    entry_drifts_bps: List[float] = []
+    phantom_fills: List[str] = []
+    missing_archive: List[str] = []
+
+    lookup_by_sym_date = {}
+    if archive_df is not None and not archive_df.empty:
+        for (sym, d), grp in archive_df.groupby(["symbol", "date_str"]):
+            lookup_by_sym_date[(str(sym), str(d))] = grp.sort_values("ts_ist")
+
+    for row in ledger_rows:
+        tid = str(row.get("Trade_ID") or "")
+        sym = str(row.get("Symbol") or "").strip().upper()
+        d_str = str(row.get("Session_Date") or "")[:10]
+        if not sym or not d_str:
+            continue
+        lat_raw = row.get("Fill_Latency_Sec")
+        try:
+            if lat_raw not in ("", None):
+                latencies.append(float(lat_raw))
+        except Exception:
+            pass
+        try:
+            epx = float(str(row.get("Entry_Price") or 0).replace("₹", "").replace(",", ""))
+        except Exception:
+            epx = 0.0
+        dt_issued = str(row.get("Date_Issued") or "")
+        if len(dt_issued) < 16 or epx <= 0:
+            continue
+        bars = lookup_by_sym_date.get((sym, d_str))
+        if bars is None or bars.empty:
+            missing_archive.append(tid)
+            continue
+        hhmm = dt_issued[11:16]
+        matched = bars[bars["ts_ist"].str[11:16] == hhmm]
+        if matched.empty:
+            # fallback: closest prior 5m bar
+            prior = bars[bars["ts_ist"].str[11:16] <= hhmm]
+            matched = prior.iloc[-1:] if not prior.empty else bars.iloc[:1]
+        bar = matched.iloc[0]
+        lo, hi, op = float(bar["Low"]), float(bar["High"]), float(bar["Open"])
+        if lo * 0.995 <= epx <= hi * 1.005:
+            drift_bps = ((epx - op) / op) * 10000.0 if op > 0 else 0.0
+            entry_drifts_bps.append(drift_bps)
+        else:
+            phantom_fills.append(tid)
+
+    return {
+        "trades_inspected": int(len(ledger_rows)),
+        "latency_samples": int(len(latencies)),
+        "avg_fill_latency_sec": round(sum(latencies) / len(latencies), 2) if latencies else None,
+        "max_fill_latency_sec": round(max(latencies), 2) if latencies else None,
+        "avg_entry_vs_bar_open_bps": round(sum(entry_drifts_bps) / len(entry_drifts_bps), 2) if entry_drifts_bps else None,
+        "phantom_fills": phantom_fills[:10],
+        "missing_archive_dates": len(missing_archive),
+    }
+
+
+def compute_sim_vs_live_drift(offline: bool = False, bridge_payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     now_ist = datetime.now(IST)
     contract = json.loads(CONTRACT_PATH.read_text(encoding="utf-8")) if CONTRACT_PATH.exists() else {}
     cache_obj = json.loads(CACHE_JSON_PATH.read_text(encoding="utf-8")) if CACHE_JSON_PATH.exists() else {}
 
+    df_arch: Optional[pd.DataFrame] = None
     archive_stats: Dict[str, Any] = {"exists": ARCHIVE_PATH.exists(), "rows_total": 0, "dates_count": 0}
     if ARCHIVE_PATH.exists():
         df_arch = pd.read_parquet(ARCHIVE_PATH)
@@ -106,6 +189,20 @@ def compute_sim_vs_live_drift(offline: bool = False) -> Dict[str, Any]:
             "symbols_count": int(df_arch["symbol"].nunique()) if "symbol" in df_arch.columns else 0,
         }
 
+    live_bridge = bridge_payload
+    if live_bridge is None and not offline:
+        live_bridge = fetch_bridge_state()
+
+    effective_offline = bool(offline or not (live_bridge and live_bridge.get("ok")))
+    live_audit = None
+    bridge_status = "OFFLINE_FLAG" if offline else "UNCONFIGURED"
+    if live_bridge:
+        if live_bridge.get("ok"):
+            bridge_status = "CONNECTED"
+            live_audit = analyze_live_trade_drift(live_bridge.get("ledger_rows", []), df_arch)
+        else:
+            bridge_status = str(live_bridge.get("reason", "BRIDGE_ERROR"))
+
     drift = {
         "generated_ist": now_ist.strftime("%Y-%m-%d %H:%M:%S"),
         "contract_schema_version": contract.get("schema_version", ""),
@@ -113,7 +210,9 @@ def compute_sim_vs_live_drift(offline: bool = False) -> Dict[str, Any]:
         "nse_txn_pct": contract.get("friction_zerodha_2026_mis", {}).get("nse_txn_pct"),
         "slippage_mode": contract.get("slippage_model", {}).get("mode"),
         "archive": archive_stats,
-        "offline": offline,
+        "bridge_status": bridge_status,
+        "live_audit": live_audit,
+        "offline": effective_offline,
     }
     DRIFT_JSON_PATH.parent.mkdir(parents=True, exist_ok=True)
     DRIFT_JSON_PATH.write_text(json.dumps(drift, indent=2), encoding="utf-8")

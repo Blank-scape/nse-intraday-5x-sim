@@ -1,5 +1,5 @@
 {
-  "generated_ist": "2026-12-20 10:34:40",
+  "generated_ist": "2026-12-20 10:47:44",
   "contract_schema_version": "24.2.0",
   "cache_as_of_date": "2026-12-19",
   "nse_txn_pct": 3.07e-05,
@@ -10,5 +10,7 @@
     "dates_count": 10,
     "symbols_count": 72
   },
+  "bridge_status": "OFFLINE_FLAG",
+  "live_audit": null,
   "offline": true
 }
