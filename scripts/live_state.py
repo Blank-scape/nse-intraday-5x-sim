@@ -94,9 +94,44 @@ class LiveStateDB:
                 exit_reason TEXT,
                 friction REAL,
                 net_pnl REAL,
-                fill_latency_sec REAL
+                fill_latency_sec REAL,
+                sleeve TEXT DEFAULT 'v24_core',
+                iep_0909_px REAL DEFAULT 0,
+                open_0915_px REAL DEFAULT 0,
+                realized_auction_slip_bps REAL DEFAULT 0
             )
         """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS v25_staged_picks (
+                date_str TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                sector TEXT,
+                sleeve_name TEXT,
+                direction TEXT,
+                iep_0909_px REAL,
+                open_0915_px REAL DEFAULT 0,
+                realized_auction_slip_bps REAL DEFAULT 0,
+                gap_atr REAL,
+                idio_atr REAL,
+                sl_pct REAL,
+                status TEXT DEFAULT 'STAGED',
+                updated_ist TEXT,
+                PRIMARY KEY (date_str, symbol)
+            )
+        """)
+        # Safe migrations for pre-Phase-10 databases
+        existing_pos = {r[1] for r in cur.execute("PRAGMA table_info(shadow_positions)").fetchall()}
+        if "sleeve" not in existing_pos:
+            cur.execute("ALTER TABLE shadow_positions ADD COLUMN sleeve TEXT DEFAULT 'v24_core';")
+        existing_tr = {r[1] for r in cur.execute("PRAGMA table_info(shadow_trades)").fetchall()}
+        for col, ddl in [
+            ("sleeve", "TEXT DEFAULT 'v24_core'"),
+            ("iep_0909_px", "REAL DEFAULT 0"),
+            ("open_0915_px", "REAL DEFAULT 0"),
+            ("realized_auction_slip_bps", "REAL DEFAULT 0"),
+        ]:
+            if col not in existing_tr:
+                cur.execute(f"ALTER TABLE shadow_trades ADD COLUMN {col} {ddl};")
         self._conn.commit()
 
     def claim_idempotency(self, trade_id: str, bar_epoch_ms: int) -> bool:
@@ -118,17 +153,48 @@ class LiveStateDB:
         self._conn.commit()
 
     def upsert_shadow_trade(self, tr: Dict[str, Any]) -> None:
-        tid = str(tr.get("Trade_ID") or f"{tr.get('Date')}_{tr.get('Symbol')}_{tr.get('Direction')}_{tr.get('Entry_Ts')}")
+        tid = str(tr.get("Trade_ID") or f"{tr.get('Sleeve', 'v24_core')}_{tr.get('Date')}_{tr.get('Symbol')}_{tr.get('Direction')}_{tr.get('Entry_Ts')}")
         self._conn.execute(
             """INSERT OR REPLACE INTO shadow_trades
-               (trade_id, date_str, symbol, direction, playbook, entry_ts, entry_px, exit_ts, exit_px, qty, exit_reason, friction, net_pnl, fill_latency_sec)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               (trade_id, date_str, symbol, direction, playbook, entry_ts, entry_px, exit_ts, exit_px, qty, exit_reason, friction, net_pnl, fill_latency_sec, sleeve, iep_0909_px, open_0915_px, realized_auction_slip_bps)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 tid, str(tr.get("Date", "")), str(tr.get("Symbol", "")), str(tr.get("Direction", "")),
                 str(tr.get("Playbook", "")), str(tr.get("Entry_Ts", "")), float(tr.get("Entry_Px", 0.0)),
                 str(tr.get("Exit_Ts", "")), float(tr.get("Exit_Px", 0.0)), int(tr.get("Qty", 0)),
                 str(tr.get("Exit_Reason", "")), float(tr.get("Friction", 0.0)), float(tr.get("Net_PnL", 0.0)),
-                float(tr.get("Fill_Latency_Sec", 1.5)),
+                float(tr.get("Fill_Latency_Sec", 1.5)), str(tr.get("Sleeve", "v24_core")),
+                float(tr.get("IEP_0909_Px", 0.0)), float(tr.get("Open_0915_Px", 0.0)),
+                float(tr.get("Realized_Auction_Slip_Bps", 0.0)),
+            ),
+        )
+        self._conn.commit()
+
+    def upsert_v25_staged_pick(self, pick: Dict[str, Any]) -> None:
+        self._conn.execute(
+            """INSERT OR REPLACE INTO v25_staged_picks
+               (date_str, symbol, sector, sleeve_name, direction, iep_0909_px, open_0915_px, realized_auction_slip_bps, gap_atr, idio_atr, sl_pct, status, updated_ist)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                str(pick.get("date", "")), str(pick.get("symbol", "")), str(pick.get("sector", "")),
+                str(pick.get("sleeve", "")), str(pick.get("direction", "")), float(pick.get("iep_0909_px", 0.0)),
+                float(pick.get("open_0915_px", 0.0)), float(pick.get("realized_auction_slip_bps", 0.0)),
+                float(pick.get("gap_atr", 0.0)), float(pick.get("idio_atr", 0.0)), float(pick.get("sl_pct", 0.0)),
+                str(pick.get("status", "STAGED")), datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S"),
+            ),
+        )
+        self._conn.commit()
+
+    def upsert_shadow_position(self, pos: Dict[str, Any]) -> None:
+        self._conn.execute(
+            """INSERT OR REPLACE INTO shadow_positions
+               (trade_id, symbol, direction, playbook, entry_ts, entry_px, sl_px, t1_px, qty, mfe_r, mae_r, status, sleeve)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                str(pos["trade_id"]), str(pos["symbol"]), str(pos["direction"]), str(pos.get("playbook", "")),
+                str(pos.get("entry_ts", "")), float(pos.get("entry_px", 0.0)), float(pos.get("sl_px", 0.0)),
+                float(pos.get("t1_px", 0.0)), int(pos.get("qty", 0)), float(pos.get("mfe_r", 0.0)),
+                float(pos.get("mae_r", 0.0)), str(pos.get("status", "OPEN")), str(pos.get("sleeve", "v24_core")),
             ),
         )
         self._conn.commit()
@@ -136,8 +202,17 @@ class LiveStateDB:
     def get_snapshot(self) -> Dict[str, Any]:
         hb = self._conn.execute("SELECT * FROM heartbeats ORDER BY id DESC LIMIT 1").fetchone()
         pos = [dict(r) for r in self._conn.execute("SELECT * FROM shadow_positions WHERE status='OPEN'").fetchall()]
-        trades = [dict(r) for r in self._conn.execute("SELECT * FROM shadow_trades ORDER BY date_str DESC, entry_ts DESC LIMIT 25").fetchall()]
-        return {"last_heartbeat": dict(hb) if hb else None, "open_positions": pos, "recent_trades": trades}
+        trades = [dict(r) for r in self._conn.execute("SELECT * FROM shadow_trades ORDER BY date_str DESC, entry_ts DESC LIMIT 40").fetchall()]
+        staged = [dict(r) for r in self._conn.execute("SELECT * FROM v25_staged_picks ORDER BY date_str DESC, ABS(gap_atr) DESC LIMIT 15").fetchall()]
+        v24_pnl = float(self._conn.execute("SELECT COALESCE(SUM(net_pnl), 0) FROM shadow_trades WHERE sleeve='v24_core' OR sleeve IS NULL").fetchone()[0])
+        v25_pnl = float(self._conn.execute("SELECT COALESCE(SUM(net_pnl), 0) FROM shadow_trades WHERE sleeve='v25_open_dislocation'").fetchone()[0])
+        return {
+            "last_heartbeat": dict(hb) if hb else None,
+            "open_positions": pos,
+            "recent_trades": trades,
+            "v25_staged_picks": staged,
+            "sleeve_pnl": {"v24_core": round(v24_pnl, 2), "v25_open_dislocation": round(v25_pnl, 2)},
+        }
 
     def close(self) -> None:
         self._conn.close()

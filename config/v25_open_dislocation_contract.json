@@ -1,0 +1,85 @@
+{
+  "schema_version": "25.0.0",
+  "engine_version": "v25.0-OPEN-DISLOCATION",
+  "status": "SHADOW_ONLY_PARALLEL_TO_V24_2",
+  "universe": {
+    "source": "MIDCAP_150_AND_SMALLCAP_250_SWEET_SPOT",
+    "adv_min_inr": 200000000.0,
+    "adv_max_inr": 2500000000.0,
+    "daily_atr_min_pct": 2.2,
+    "daily_atr_max_pct": 7.5,
+    "price_min_inr": 150.0,
+    "price_max_inr": 15000.0,
+    "min_zerodha_mis_leverage": 4.0,
+    "exclude_fno_ban": true,
+    "exclude_corp_action_cliff": true
+  },
+  "sleeves": {
+    "long_gap_dn": {
+      "name": "MS_GAP_DN_ABOVE_50DMA",
+      "enabled": true,
+      "direction": "LONG",
+      "gap_atr_max": -1.1,
+      "idio_atr_min_vs_nifty_iep": 1.0,
+      "require_prev_close_above_sma50": true,
+      "sl_mode": "FIXED_PCT",
+      "sl_fixed_pct": 0.02,
+      "sl_min_pct": 0.012,
+      "sl_max_pct": 0.04,
+      "odd_decimal_nudge": true,
+      "hold_to_eod_flatten": true,
+      "stagnation_65m_enabled": false
+    },
+    "short_gap_up": {
+      "name": "MS_GAP_UP_SHORT_ABV50_RET5GT6",
+      "enabled": true,
+      "direction": "SHORT",
+      "gap_atr_min": 1.1,
+      "idio_atr_min_vs_nifty_iep": 1.0,
+      "require_prev_close_above_sma50": true,
+      "ret_5d_min_pct": 6.0,
+      "sl_mode": "ATR_MULT",
+      "sl_atr_mult": 0.65,
+      "sl_min_pct": 0.012,
+      "sl_max_pct": 0.04,
+      "odd_decimal_nudge": true,
+      "hold_to_eod_flatten": true,
+      "stagnation_65m_enabled": false
+    }
+  },
+  "portfolio": {
+    "max_slots_per_day": 3,
+    "max_slots_per_sector": 1,
+    "rank_metric": "ABS_GAP_ATR",
+    "starting_capital_inr": 100000.0,
+    "shadow_risk_pct_equity": 0.01,
+    "escalation_ladder_pct": [0.01, 0.015, 0.02],
+    "max_notional_inr": 100000.0,
+    "max_leverage_slot_share": 0.33,
+    "min_qty": 2
+  },
+  "filing_blackout": {
+    "enabled": true,
+    "causal_window_note": "Strictly T-1 >= 15:30 IST to T < 09:08:00 IST only; filings >= 09:08 shift to T+1",
+    "excluded_categories": [
+      "REGULATORY_SHOCK",
+      "BLOCK_OVERHANG",
+      "GUIDANCE_CUT",
+      "EARNINGS"
+    ],
+    "non_excluded_categories": [
+      "ORDER_WIN",
+      "CORP_ACTION",
+      "USFDA"
+    ]
+  },
+  "execution_and_friction": {
+    "iep_stage_window_ist": "09:09-09:12",
+    "fill_time_ist": "09:15:02",
+    "eod_flatten_hhmm": 1515,
+    "modeled_opening_auction_slip_bps": 15.0,
+    "nse_txn_pct": 0.0000307,
+    "use_adv_tiered_slippage": true,
+    "track_iep_vs_open_slip_telemetry": true
+  }
+}

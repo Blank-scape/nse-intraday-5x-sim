@@ -1,0 +1,597 @@
+{
+  "generated_ist": "2026-12-20 16:52:21",
+  "idio_atr_audit": {
+    "stress_ms_gap_dn_v25_used": "SECTORAL_INDEX_GAP (NOT available at 09:08 IEP \u2014 NSE sectoral indices open at 09:15 IST)",
+    "fix_applied_here": "Strictly Nifty_50_IEP_Gap (available at 09:08 IST) + PRICE 150..15000 + skip qty < 2"
+  },
+  "step1_5m_short_and_twoway": {
+    "SHORT_ONLY_0915_15BPS": {
+      "name": "SHORT_ONLY_0915_15BPS",
+      "N": 12,
+      "WR": 50.0,
+      "Gross": 3840.7,
+      "Friction": 1338.31,
+      "Net": 2502.39,
+      "PF": 1.35,
+      "AvgW": 1608.64,
+      "AvgL": -1191.58
+    },
+    "SHORT_ONLY_0915_30BPS": {
+      "name": "SHORT_ONLY_0915_30BPS",
+      "N": 12,
+      "WR": 50.0,
+      "Gross": 3111.09,
+      "Friction": 1337.18,
+      "Net": 1773.91,
+      "PF": 1.24,
+      "AvgW": 1551.98,
+      "AvgL": -1256.33
+    },
+    "SHORT_ONLY_0920_15BPS": {
+      "name": "SHORT_ONLY_0920_15BPS",
+      "N": 12,
+      "WR": 41.7,
+      "Gross": -1384.96,
+      "Friction": 1349.96,
+      "Net": -2734.9,
+      "PF": 0.65,
+      "AvgW": 1001.47,
+      "AvgL": -1106.04
+    },
+    "LONG_ONLY_0915_15BPS": {
+      "name": "LONG_ONLY_0915_15BPS",
+      "N": 14,
+      "WR": 50.0,
+      "Gross": 9063.9,
+      "Friction": 1756.5,
+      "Net": 7307.41,
+      "PF": 2.12,
+      "AvgW": 1975.53,
+      "AvgL": -931.62
+    },
+    "LONG_ONLY_0915_30BPS": {
+      "name": "LONG_ONLY_0915_30BPS",
+      "N": 14,
+      "WR": 50.0,
+      "Gross": 8023.08,
+      "Friction": 1757.72,
+      "Net": 6265.35,
+      "PF": 1.89,
+      "AvgW": 1901.18,
+      "AvgL": -1006.13
+    },
+    "LONG_ONLY_0920_15BPS": {
+      "name": "LONG_ONLY_0920_15BPS",
+      "N": 14,
+      "WR": 64.3,
+      "Gross": 8080.06,
+      "Friction": 1714.34,
+      "Net": 6365.71,
+      "PF": 2.27,
+      "AvgW": 1266.33,
+      "AvgL": -1006.25
+    },
+    "TWOWAY_MAX3_0915_15BPS": {
+      "name": "TWOWAY_MAX3_0915_15BPS",
+      "N": 26,
+      "WR": 50.0,
+      "Gross": 12904.6,
+      "Friction": 3094.81,
+      "Net": 9809.8,
+      "PF": 1.72,
+      "AvgW": 1806.2,
+      "AvgL": -1051.6
+    },
+    "TWOWAY_MAX3_0915_30BPS": {
+      "name": "TWOWAY_MAX3_0915_30BPS",
+      "N": 26,
+      "WR": 50.0,
+      "Gross": 11134.17,
+      "Friction": 3094.9,
+      "Net": 8039.26,
+      "PF": 1.55,
+      "AvgW": 1740.01,
+      "AvgL": -1121.6
+    },
+    "TWOWAY_MAX3_0920_15BPS": {
+      "name": "TWOWAY_MAX3_0920_15BPS",
+      "N": 26,
+      "WR": 53.8,
+      "Gross": 6695.1,
+      "Friction": 3064.3,
+      "Net": 3630.81,
+      "PF": 1.28,
+      "AvgW": 1171.74,
+      "AvgL": -1064.46
+    }
+  },
+  "short_sleeve_enabled_verdict": true,
+  "step2_daily_nifty_iep_strict": {
+    "LONG_NIFTY_IEP_ATR65_SL": {
+      "name": "LONG_NIFTY_IEP_ATR65_SL",
+      "N": 235,
+      "WR": 51.5,
+      "PF": 2.17,
+      "Net": 121933.56,
+      "Slip2x_PF": 1.92,
+      "Slip2x_Net": 104546.31,
+      "MC95_DD_Pct": 10.71,
+      "DSR": 0.9313,
+      "Skipped_Qty_Lt2": 0,
+      "By_Year": {
+        "2023": {
+          "N": 53,
+          "WR": 50.9,
+          "Net": 18756.35,
+          "PF": 1.82
+        },
+        "2024": {
+          "N": 59,
+          "WR": 54.2,
+          "Net": 32464.28,
+          "PF": 2.29
+        },
+        "2025": {
+          "N": 54,
+          "WR": 53.7,
+          "Net": 46503.97,
+          "PF": 2.98
+        },
+        "2026": {
+          "N": 69,
+          "WR": 47.8,
+          "Net": 24208.96,
+          "PF": 1.73
+        }
+      },
+      "skipped_qty_lt2_count": 0
+    },
+    "LONG_NIFTY_IEP_FIXED20_SL": {
+      "name": "LONG_NIFTY_IEP_FIXED20_SL",
+      "N": 235,
+      "WR": 50.2,
+      "PF": 2.23,
+      "Net": 129030.44,
+      "Slip2x_PF": 2.0,
+      "Slip2x_Net": 112311.33,
+      "MC95_DD_Pct": 11.2,
+      "DSR": 0.9488,
+      "Skipped_Qty_Lt2": 0,
+      "By_Year": {
+        "2023": {
+          "N": 53,
+          "WR": 52.8,
+          "Net": 18324.6,
+          "PF": 1.9
+        },
+        "2024": {
+          "N": 59,
+          "WR": 50.8,
+          "Net": 40064.58,
+          "PF": 2.46
+        },
+        "2025": {
+          "N": 54,
+          "WR": 53.7,
+          "Net": 47999.82,
+          "PF": 3.23
+        },
+        "2026": {
+          "N": 69,
+          "WR": 44.9,
+          "Net": 22641.44,
+          "PF": 1.64
+        }
+      },
+      "skipped_qty_lt2_count": 0
+    },
+    "SHORT_NIFTY_IEP_ATR65_SL": {
+      "name": "SHORT_NIFTY_IEP_ATR65_SL",
+      "N": 149,
+      "WR": 43.0,
+      "PF": 1.55,
+      "Net": 37785.12,
+      "Slip2x_PF": 1.38,
+      "Slip2x_Net": 28420.53,
+      "MC95_DD_Pct": 12.36,
+      "DSR": 0.3917,
+      "Skipped_Qty_Lt2": 0,
+      "By_Year": {
+        "2023": {
+          "N": 30,
+          "WR": 50.0,
+          "Net": 17726.62,
+          "PF": 2.81
+        },
+        "2024": {
+          "N": 46,
+          "WR": 50.0,
+          "Net": 14225.74,
+          "PF": 1.71
+        },
+        "2025": {
+          "N": 30,
+          "WR": 40.0,
+          "Net": 7051.64,
+          "PF": 1.51
+        },
+        "2026": {
+          "N": 43,
+          "WR": 32.6,
+          "Net": -1218.88,
+          "PF": 0.95
+        }
+      },
+      "skipped_qty_lt2_count": 0
+    },
+    "TWOWAY_NIFTY_IEP_MAX3_ATR65": {
+      "name": "TWOWAY_NIFTY_IEP_MAX3_ATR65",
+      "N": 375,
+      "WR": 48.8,
+      "PF": 1.98,
+      "Net": 163887.14,
+      "Slip2x_PF": 1.76,
+      "Slip2x_Net": 137872.77,
+      "MC95_DD_Pct": 11.5,
+      "DSR": 0.9937,
+      "Skipped_Qty_Lt2": 0,
+      "By_Year": {
+        "2023": {
+          "N": 82,
+          "WR": 50.0,
+          "Net": 35983.6,
+          "PF": 2.1
+        },
+        "2024": {
+          "N": 102,
+          "WR": 52.9,
+          "Net": 46866.42,
+          "PF": 2.1
+        },
+        "2025": {
+          "N": 81,
+          "WR": 50.6,
+          "Net": 56023.27,
+          "PF": 2.6
+        },
+        "2026": {
+          "N": 110,
+          "WR": 42.7,
+          "Net": 25013.85,
+          "PF": 1.44
+        }
+      },
+      "skipped_qty_lt2_count": 0
+    },
+    "TWOWAY_NIFTY_IEP_MAX3_FIXED20L": {
+      "name": "TWOWAY_NIFTY_IEP_MAX3_FIXED20L",
+      "N": 375,
+      "WR": 48.0,
+      "PF": 2.02,
+      "Net": 171049.2,
+      "Slip2x_PF": 1.8,
+      "Slip2x_Net": 145640.92,
+      "MC95_DD_Pct": 12.41,
+      "DSR": 0.9948,
+      "Skipped_Qty_Lt2": 0,
+      "By_Year": {
+        "2023": {
+          "N": 82,
+          "WR": 51.2,
+          "Net": 35658.86,
+          "PF": 2.19
+        },
+        "2024": {
+          "N": 102,
+          "WR": 51.0,
+          "Net": 54476.92,
+          "PF": 2.21
+        },
+        "2025": {
+          "N": 81,
+          "WR": 50.6,
+          "Net": 57467.09,
+          "PF": 2.74
+        },
+        "2026": {
+          "N": 110,
+          "WR": 40.9,
+          "Net": 23446.33,
+          "PF": 1.39
+        }
+      },
+      "skipped_qty_lt2_count": 0
+    },
+    "TWOWAY_NIFTY_IEP_MAX3_IDIO_RK": {
+      "name": "TWOWAY_NIFTY_IEP_MAX3_IDIO_RK",
+      "N": 375,
+      "WR": 47.5,
+      "PF": 1.98,
+      "Net": 165292.55,
+      "Slip2x_PF": 1.77,
+      "Slip2x_Net": 139962.11,
+      "MC95_DD_Pct": 12.76,
+      "DSR": 0.9934,
+      "Skipped_Qty_Lt2": 0,
+      "By_Year": {
+        "2023": {
+          "N": 82,
+          "WR": 51.2,
+          "Net": 35658.86,
+          "PF": 2.19
+        },
+        "2024": {
+          "N": 102,
+          "WR": 52.0,
+          "Net": 56245.19,
+          "PF": 2.28
+        },
+        "2025": {
+          "N": 81,
+          "WR": 48.1,
+          "Net": 52842.67,
+          "PF": 2.5
+        },
+        "2026": {
+          "N": 110,
+          "WR": 40.0,
+          "Net": 20545.83,
+          "PF": 1.34
+        }
+      },
+      "skipped_qty_lt2_count": 0
+    }
+  },
+  "step3_filing_filter_audit": {
+    "exact_rule": "EXCLUDE_ONLY_CATEGORIES: ['REGULATORY_SHOCK', 'BLOCK_OVERHANG', 'GUIDANCE_CUT', 'EARNINGS'] where T-1 15:30 IST <= filing_ts < T 09:08:00 IST (ORDER_WIN, CORP_ACTION, USFDA are NOT excluded).",
+    "non_excluded_categories": [
+      "ORDER_WIN",
+      "CORP_ACTION",
+      "USFDA"
+    ],
+    "lookahead_violations_ge_0908": 0,
+    "removed_trade_count": 17,
+    "removed_by_category_hits": {
+      "EARNINGS": 22,
+      "REGULATORY_SHOCK": 3
+    },
+    "removed_trades_detail": [
+      {
+        "date": "2026-07-16",
+        "symbol": "ICICIGI",
+        "net": -1164.53,
+        "stopped": true,
+        "filings": [
+          {
+            "cat": "EARNINGS",
+            "an_dt": "15-Jul-2026 18:40:35"
+          }
+        ]
+      },
+      {
+        "date": "2026-07-17",
+        "symbol": "CEATLTD",
+        "net": -1018.53,
+        "stopped": true,
+        "filings": [
+          {
+            "cat": "EARNINGS",
+            "an_dt": "16-Jul-2026 19:30:49"
+          }
+        ]
+      },
+      {
+        "date": "2026-07-21",
+        "symbol": "TARIL",
+        "net": 611.8,
+        "stopped": false,
+        "filings": [
+          {
+            "cat": "EARNINGS",
+            "an_dt": "20-Jul-2026 17:57:36"
+          }
+        ]
+      },
+      {
+        "date": "2026-07-22",
+        "symbol": "BANDHANBNK",
+        "net": -1082.05,
+        "stopped": true,
+        "filings": [
+          {
+            "cat": "EARNINGS",
+            "an_dt": "21-Jul-2026 21:07:10"
+          },
+          {
+            "cat": "EARNINGS",
+            "an_dt": "21-Jul-2026 16:14:23"
+          }
+        ]
+      },
+      {
+        "date": "2026-07-22",
+        "symbol": "ANTHEM",
+        "net": -1165.16,
+        "stopped": true,
+        "filings": [
+          {
+            "cat": "EARNINGS",
+            "an_dt": "21-Jul-2026 19:30:03"
+          },
+          {
+            "cat": "EARNINGS",
+            "an_dt": "21-Jul-2026 16:49:58"
+          },
+          {
+            "cat": "EARNINGS",
+            "an_dt": "21-Jul-2026 16:26:47"
+          }
+        ]
+      },
+      {
+        "date": "2026-07-27",
+        "symbol": "ZENTEC",
+        "net": 1905.38,
+        "stopped": false,
+        "filings": [
+          {
+            "cat": "EARNINGS",
+            "an_dt": "26-Jul-2026 23:19:39"
+          },
+          {
+            "cat": "EARNINGS",
+            "an_dt": "25-Jul-2026 17:59:39"
+          }
+        ]
+      },
+      {
+        "date": "2026-07-27",
+        "symbol": "DALBHARAT",
+        "net": -1118.67,
+        "stopped": true,
+        "filings": [
+          {
+            "cat": "EARNINGS",
+            "an_dt": "24-Jul-2026 13:37:08"
+          },
+          {
+            "cat": "EARNINGS",
+            "an_dt": "24-Jul-2026 13:18:05"
+          }
+        ]
+      },
+      {
+        "date": "2026-08-06",
+        "symbol": "TENNIND",
+        "net": -1170.22,
+        "stopped": true,
+        "filings": [
+          {
+            "cat": "EARNINGS",
+            "an_dt": "05-Aug-2026 21:21:50"
+          }
+        ]
+      },
+      {
+        "date": "2026-08-07",
+        "symbol": "KIRLOSENG",
+        "net": 2312.7,
+        "stopped": false,
+        "filings": [
+          {
+            "cat": "EARNINGS",
+            "an_dt": "06-Aug-2026 17:12:51"
+          }
+        ]
+      },
+      {
+        "date": "2026-08-10",
+        "symbol": "DELHIVERY",
+        "net": 2588.27,
+        "stopped": false,
+        "filings": [
+          {
+            "cat": "EARNINGS",
+            "an_dt": "09-Aug-2026 14:41:48"
+          },
+          {
+            "cat": "EARNINGS",
+            "an_dt": "08-Aug-2026 16:29:44"
+          },
+          {
+            "cat": "EARNINGS",
+            "an_dt": "08-Aug-2026 16:05:55"
+          }
+        ]
+      },
+      {
+        "date": "2026-08-14",
+        "symbol": "OLECTRA",
+        "net": -823.36,
+        "stopped": false,
+        "filings": [
+          {
+            "cat": "EARNINGS",
+            "an_dt": "13-Aug-2026 19:36:20"
+          }
+        ]
+      },
+      {
+        "date": "2026-08-17",
+        "symbol": "COCHINSHIP",
+        "net": 201.11,
+        "stopped": false,
+        "filings": [
+          {
+            "cat": "REGULATORY_SHOCK",
+            "an_dt": "14-Aug-2026 18:08:28"
+          },
+          {
+            "cat": "EARNINGS",
+            "an_dt": "14-Aug-2026 17:52:15"
+          }
+        ]
+      },
+      {
+        "date": "2026-08-25",
+        "symbol": "IIFL",
+        "net": -1135.5,
+        "stopped": true,
+        "filings": [
+          {
+            "cat": "REGULATORY_SHOCK",
+            "an_dt": "25-Aug-2026 00:52:40"
+          }
+        ]
+      },
+      {
+        "date": "2026-10-13",
+        "symbol": "RBLBANK",
+        "net": -1126.72,
+        "stopped": true,
+        "filings": [
+          {
+            "cat": "REGULATORY_SHOCK",
+            "an_dt": "12-Oct-2026 19:04:15"
+          }
+        ]
+      },
+      {
+        "date": "2026-10-19",
+        "symbol": "JINDALSAW",
+        "net": -1126.7,
+        "stopped": true,
+        "filings": [
+          {
+            "cat": "EARNINGS",
+            "an_dt": "16-Oct-2026 16:00:21"
+          }
+        ]
+      },
+      {
+        "date": "2026-11-06",
+        "symbol": "GLENMARK",
+        "net": 4587.35,
+        "stopped": false,
+        "filings": [
+          {
+            "cat": "EARNINGS",
+            "an_dt": "05-Nov-2026 17:04:32"
+          }
+        ]
+      },
+      {
+        "date": "2026-11-09",
+        "symbol": "HBLENGINE",
+        "net": -259.92,
+        "stopped": false,
+        "filings": [
+          {
+            "cat": "EARNINGS",
+            "an_dt": "07-Nov-2026 13:45:13"
+          }
+        ]
+      }
+    ]
+  }
+}

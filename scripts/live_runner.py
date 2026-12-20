@@ -45,18 +45,29 @@ sys.path.insert(0, str(ROOT_DIR / "scripts"))
 from intraday_core import (
     ZerodhaMisFriction,
     anti_ruin_throttle,
+    build_causal_pre0908_blackout_set,
     compute_5m_primitives,
     compute_decoupled_macro,
     compute_sector_rankings,
+    compute_t1_midsmall_state,
     estimate_adv_tiered_exec_cost,
+    evaluate_open_dislocation_exit,
     evaluate_predictability_shield_v21,
     evaluate_v21_engines,
     get_session_timings,
     is_nse_expiry_day,
+    load_v25_contract,
     nudge_odd_stop,
+    rank_preopen_dislocation_candidates,
+    size_open_dislocation_ticket,
     size_vol_parity_v21,
 )
-from live_feeds import YahooAsyncAdapter
+from live_feeds import (
+    NSEPreOpenAdapter,
+    YahooAsyncAdapter,
+    compute_realized_auction_slip_bps,
+    fetch_yahoo_0915_open_fallback,
+)
 from live_state import LiveStateDB, compare_python_vs_gas
 from quant_factory import CORE_SECTOR_MAP
 from run_v21_backtest import SECTOR_IDX, UNIVERSE, get_eu_open_ist_min
@@ -64,12 +75,23 @@ from run_v21_backtest import SECTOR_IDX, UNIVERSE, get_eu_open_ist_min
 IST = ZoneInfo("Asia/Kolkata")
 CONTRACT_PATH = ROOT_DIR / "config" / "strategy_contract.json"
 ARCHIVE_PATH = ROOT_DIR / "data" / "nse_5m_archive.parquet"
+MS_DAILY_PQ = ROOT_DIR / "data" / "research" / "nse_midsmall_3yr.parquet"
+MS_FIL_PQ = ROOT_DIR / "data" / "research" / "nse_midsmall_filings.parquet"
+MS_5M_FULL_PQ = ROOT_DIR / "data" / "research" / "ms_5m_60d_full321.parquet"
+CORE_DAILY_PQ = ROOT_DIR / "data" / "research" / "nse_daily_3yr.parquet"
+MIS_MAP_PATH = ROOT_DIR / "cache" / "zerodha_mis_leverage_map.json"
 QUANT_CACHE_PATH = ROOT_DIR / "cache" / "quant_daily_cache.json"
 SHADOW_CSV = ROOT_DIR / "cache" / "python_shadow_ledger.csv"
+V25_SHADOW_CSV = ROOT_DIR / "cache" / "v25_shadow_ledger.csv"
 
 SHADOW_HEADERS = [
     "Date", "Symbol", "Direction", "Playbook", "Entry_Ts", "Entry_Px",
     "Exit_Ts", "Exit_Px", "Qty", "Exit_Reason", "Friction", "Net_PnL", "Fill_Latency_Sec",
+]
+V25_SHADOW_HEADERS = [
+    "Date", "Sleeve", "Symbol", "Sector", "Direction", "Playbook",
+    "IEP_0909_Px", "Open_0915_Px", "Realized_Auction_Slip_Bps",
+    "Entry_Px", "SL_Px", "Exit_Ts", "Exit_Px", "Qty", "Exit_Reason", "Friction", "Net_PnL",
 ]
 
 
@@ -457,22 +479,148 @@ def persist_replay_to_db(res: Dict[str, Any], db_path: Optional[Path] = None) ->
     db = LiveStateDB(db_path) if db_path else LiveStateDB()
     for t in res.get("trades", []):
         db.upsert_shadow_trade(t)
+    for sp in res.get("staged_picks", []):
+        db.upsert_v25_staged_pick(sp)
     db.record_heartbeat(mode="dry-run", p_score=75.0, regime="DRY_RUN", symbols_ok=len(res.get("trades", [])))
     db.close()
 
 
-async def run_live_loop(mode: str = "shadow", max_ticks: int = 0) -> None:
-    """Exact wall-clock scheduler firing at :01.5s past every 1m boundary using `intraday_core`."""
+def append_v25_shadow_rows(rows: List[Dict[str, Any]], csv_path: Path = V25_SHADOW_CSV) -> None:
+    if not rows:
+        return
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    write_hdr = not csv_path.exists()
+    with open(csv_path, "a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=V25_SHADOW_HEADERS)
+        if write_hdr:
+            w.writeheader()
+        for r in rows:
+            w.writerow({k: r.get(k, "") for k in V25_SHADOW_HEADERS})
+
+
+def replay_v25_dry_run_date(
+    date_str: str,
+    ms_5m_path: Path = MS_5M_FULL_PQ,
+    ms_daily_path: Path = MS_DAILY_PQ,
+    core_daily_path: Path = CORE_DAILY_PQ,
+    filings_path: Path = MS_FIL_PQ,
+    mis_map_path: Path = MIS_MAP_PATH,
+) -> Dict[str, Any]:
+    """End-to-end deterministic single-day replay for `v25.0-OPEN-DISLOCATION`."""
+    v25_cfg = load_v25_contract()
+    ms_df = pd.read_parquet(ms_daily_path)
+    core_df = pd.read_parquet(core_daily_path)
+    df5 = pd.read_parquet(ms_5m_path)
+    fil_df = pd.read_parquet(filings_path) if filings_path.exists() else pd.DataFrame()
+    mis_map = json.loads(mis_map_path.read_text(encoding="utf-8")) if mis_map_path.exists() else {}
+
+    trading_dates = sorted(core_df[core_df["symbol"] == "^NSEI"]["date_str"].unique().tolist())
+    n_row = core_df[(core_df["symbol"] == "^NSEI") & (core_df["date_str"] == date_str)]
+    if n_row.empty:
+        return {"ok": True, "mode": "dry-run", "sleeve": "v25_open_dislocation", "date": date_str, "contract_schema_version": v25_cfg["schema_version"], "staged_picks": [], "trades": [], "net_pnl": 0.0}
+    n_pc = float(n_row["Prev_Close"].iloc[0])
+    n_op = float(n_row["Open"].iloc[0])
+    nifty_iep_gap = ((n_op / n_pc) - 1.0) * 100.0 if n_pc > 0 else 0.0
+
+    t1_state = compute_t1_midsmall_state(ms_df, date_str, mis_map=mis_map, contract=v25_cfg)
+    blackout = build_causal_pre0908_blackout_set(fil_df, trading_dates, contract=v25_cfg)
+
+    day5 = df5[df5["date_str"] == date_str]
+    if day5.empty:
+        return {"ok": True, "mode": "dry-run", "sleeve": "v25_open_dislocation", "date": date_str, "contract_schema_version": v25_cfg["schema_version"], "staged_picks": [], "trades": [], "net_pnl": 0.0}
+
+    grouped5: Dict[str, List[Dict[str, Any]]] = {}
+    iep_prices: Dict[str, float] = {}
+    for sym, grp in day5.groupby("symbol"):
+        gs = grp.sort_values("minutes_ist")
+        b_list = [
+            {"minutesIst": int(r.minutes_ist), "ts": str(r.ts_ist), "o": float(r.Open), "h": float(r.High), "l": float(r.Low), "c": float(r.Close), "v": float(r.Volume or 0.0)}
+            for r in gs.itertuples(index=False)
+        ]
+        if b_list and b_list[0]["minutesIst"] == 555:
+            grouped5[str(sym).upper()] = b_list
+            iep_prices[str(sym).upper()] = b_list[0]["o"]
+
+    staged = rank_preopen_dislocation_candidates(t1_state, iep_prices, nifty_iep_gap, date_str, blackout_set=blackout, contract=v25_cfg)
+    eod_m = int(get_session_timings(date_str)["eod_flatten_min"])
+    equity = float(v25_cfg["portfolio"]["starting_capital_inr"])
+    margin_used = 0.0
+    trades_out: List[Dict[str, Any]] = []
+    staged_out: List[Dict[str, Any]] = []
+
+    for c in staged:
+        bars = grouped5.get(c["symbol"], [])
+        if len(bars) < 2:
+            staged_out.append({**c, "status": "NO_5M_BARS"})
+            continue
+        open_0915 = float(bars[0]["o"])
+        tkt = size_open_dislocation_ticket(c, open_0915, equity_inr=equity, margin_used_inr=margin_used, contract=v25_cfg)
+        if not tkt.get("ok"):
+            staged_out.append({**c, "open_0915_px": open_0915, "status": f"SKIP_{tkt.get('reason')}"})
+            continue
+        ex = evaluate_open_dislocation_exit(tkt, bars[1:], eod_min=eod_m, entry_min=555, contract=v25_cfg)
+        margin_used += float(tkt["margin_used_inr"])
+        slip_bps = compute_realized_auction_slip_bps(c["iep_0909_px"], open_0915, c["direction"])
+        staged_out.append({**c, "open_0915_px": round(open_0915, 2), "realized_auction_slip_bps": slip_bps, "status": ex["exit_reason"]})
+        ex_ts = f"{date_str} {ex['exit_min'] // 60:02d}:{ex['exit_min'] % 60:02d}:00"
+        trades_out.append({
+            "Date": date_str,
+            "Sleeve": "v25_open_dislocation",
+            "Symbol": tkt["symbol"],
+            "Sector": tkt["sector"],
+            "Direction": tkt["direction"],
+            "Playbook": tkt["sleeve"],
+            "IEP_0909_Px": tkt["iep_0909_px"],
+            "Open_0915_Px": tkt["open_0915_px"],
+            "Realized_Auction_Slip_Bps": slip_bps,
+            "Entry_Ts": f"{date_str} 09:15:02",
+            "Entry_Px": tkt["entry_px"],
+            "SL_Px": tkt["sl_px"],
+            "Exit_Ts": ex_ts,
+            "Exit_Px": ex["exit_px"],
+            "Qty": tkt["qty"],
+            "Exit_Reason": ex["exit_reason"],
+            "Friction": ex["friction"],
+            "Net_PnL": ex["net_pnl"],
+            "Fill_Latency_Sec": 2.0,
+        })
+
+    return {
+        "ok": True,
+        "mode": "dry-run",
+        "sleeve": "v25_open_dislocation",
+        "date": date_str,
+        "contract_schema_version": v25_cfg["schema_version"],
+        "nifty_iep_gap_pct": round(nifty_iep_gap, 3),
+        "staged_picks": staged_out,
+        "trades": trades_out,
+        "net_pnl": round(sum(t["Net_PnL"] for t in trades_out), 2),
+    }
+
+
+async def run_live_loop(mode: str = "shadow", sleeve: str = "both", max_ticks: int = 0) -> None:
+    """Exact wall-clock scheduler running `v24_core` and/or `v25_open_dislocation` shadow sleeves."""
     contract = load_contract()
+    v25_cfg = load_v25_contract()
     adapter = YahooAsyncAdapter(timeout_sec=5.0, max_concurrency=16, max_staleness_sec=90.0)
+    preopen = NSEPreOpenAdapter(timeout_sec=8.0, retries=2)
     universe = ["^NSEI", "^NSEMDCP50", "^INDIAVIX"] + list(SECTOR_IDX.values())
     universe = [u for u in dict.fromkeys(universe) if u] + list(CORE_SECTOR_MAP.keys())
     daily_atr_map = _load_daily_atr_from_cache(datetime.now(IST).strftime("%Y-%m-%d"))
     adv_map = _compute_adv_map_from_cache()
     db = LiveStateDB()
     prev_gate: Dict[str, Any] = {}
+    v25_staged_today: List[Dict[str, Any]] = []
+    v25_active: Dict[str, Dict[str, Any]] = {}
+    v25_staged_date = ""
+    v25_filled_date = ""
+    v25_t1_state: Dict[str, Dict[str, Any]] = {}
+    if sleeve in ("v25_open_dislocation", "both") and MS_DAILY_PQ.exists():
+        ms_df = pd.read_parquet(MS_DAILY_PQ)
+        mis_map = json.loads(MIS_MAP_PATH.read_text(encoding="utf-8")) if MIS_MAP_PATH.exists() else {}
+        v25_t1_state = compute_t1_midsmall_state(ms_df, datetime.now(IST).strftime("%Y-%m-%d"), mis_map=mis_map, contract=v25_cfg)
     ticks = 0
-    print(f"Python Runner (1:1 intraday_core parity) started | mode={mode} | symbols={len(universe)} | target_sec=01.5")
+    print(f"Python Runner started | mode={mode} | sleeve={sleeve} | core_syms={len(universe)} | v25_t1_syms={len(v25_t1_state)} | target_sec=01.5")
     try:
         while True:
             now = time.time()
@@ -483,32 +631,102 @@ async def run_live_loop(mode: str = "shadow", max_ticks: int = 0) -> None:
                 await asyncio.sleep(sleep_s)
             dt = datetime.now(IST)
             hhmm = dt.hour * 100 + dt.minute
-            if dt.weekday() >= 5 or hhmm < 915 or hhmm > 1530:
+            d_str = dt.strftime("%Y-%m-%d")
+            if dt.weekday() >= 5 or hhmm < 909 or hhmm > 1530:
                 if max_ticks > 0:
                     break
                 continue
-            quotes = await adapter.fetch_batch(universe, interval="5m", rng="5d")
-            d_str = dt.strftime("%Y-%m-%d")
-            by_sd: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
-            all_d: set[str] = set()
-            for sym, q in quotes.items():
-                for b in q.get("bars") or []:
-                    ds = b["d"]
-                    all_d.add(ds)
-                    by_sd.setdefault(sym, {}).setdefault(ds, []).append({
-                        **b, "dateStr": ds, "ts": f"{ds} {b['minutesIst']//60:02d}:{b['minutesIst']%60:02d}:00",
-                    })
-            prev_ds = sorted([d for d in all_d if d < d_str])[-5:]
-            gate, cands = _evaluate_bar_step_core(
-                d_str, dt.hour * 60 + dt.minute, by_sd, prev_ds, 100000.0, 100000.0, 1.5,
-                0.0, 0, prev_gate, set(), set(), contract, daily_atr_map, adv_map,
-                get_eu_open_ist_min(d_str), is_nse_expiry_day(d_str),
-            )
-            prev_gate = gate
-            n_px = (quotes.get("^NSEI") or {}).get("price", 0.0)
-            v_px = (quotes.get("^INDIAVIX") or {}).get("price", 0.0)
-            db.record_heartbeat(mode=mode, p_score=float(gate.get("p_score", 0)), regime=str(gate.get("regime", "IDLE")), nifty_px=n_px, vix_px=v_px, fetch_ms=adapter.last_batch_latency_ms, symbols_ok=len(quotes))
-            print(f"[{dt.strftime('%H:%M:%S')}] fetched={len(quotes)}/{len(universe)} in {adapter.last_batch_latency_ms}ms | regime={gate.get('regime')} P={gate.get('p_score')} cands={len(cands)}")
+
+            # v25.0 09:09–09:12 IST Pre-Open IEP staging
+            if sleeve in ("v25_open_dislocation", "both") and 909 <= hhmm <= 912 and v25_staged_date != d_str:
+                po = await preopen.fetch_preopen_iep()
+                if po.get("ok"):
+                    v25_staged_today = rank_preopen_dislocation_candidates(
+                        v25_t1_state, po["iep_map"], float(po["nifty_iep_gap_pct"]), d_str, contract=v25_cfg
+                    )
+                    for sp in v25_staged_today:
+                        db.upsert_v25_staged_pick({**sp, "status": "STAGED_0909"})
+                    v25_staged_date = d_str
+                    print(f"[{dt.strftime('%H:%M:%S')}] v25 staged {len(v25_staged_today)} picks (IEPs={po['count']}, NiftyIEP={po['nifty_iep_gap_pct']:+.2f}%)")
+                else:
+                    print(f"[{dt.strftime('%H:%M:%S')}] v25 NSE pre-open failed: {po.get('error')}")
+
+            # v25.0 09:15:02 IST Shadow Fill + Realized Auction Slippage Telemetry
+            if sleeve in ("v25_open_dislocation", "both") and hhmm >= 915 and v25_staged_today and v25_filled_date != d_str:
+                syms_s = [c["symbol"] for c in v25_staged_today]
+                opens = fetch_yahoo_0915_open_fallback(syms_s)
+                m_used = 0.0
+                for c in v25_staged_today:
+                    opn = opens.get(c["symbol"], c["iep_0909_px"])
+                    tkt = size_open_dislocation_ticket(c, opn, equity_inr=100000.0, margin_used_inr=m_used, contract=v25_cfg)
+                    if tkt.get("ok"):
+                        m_used += float(tkt["margin_used_inr"])
+                        slip = compute_realized_auction_slip_bps(c["iep_0909_px"], opn, c["direction"])
+                        tid = f"v25_{d_str}_{tkt['symbol']}_{tkt['direction']}"
+                        v25_active[tid] = {**tkt, "trade_id": tid, "bars": [], "date": d_str}
+                        db.upsert_shadow_position({"trade_id": tid, "symbol": tkt["symbol"], "direction": tkt["direction"], "playbook": tkt["sleeve"], "entry_ts": f"{d_str} 09:15:02", "entry_px": tkt["entry_px"], "sl_px": tkt["sl_px"], "t1_px": 0.0, "qty": tkt["qty"], "status": "OPEN", "sleeve": "v25_open_dislocation"})
+                        db.upsert_v25_staged_pick({**c, "open_0915_px": opn, "realized_auction_slip_bps": slip, "status": "FILLED_SHADOW"})
+                v25_filled_date = d_str
+
+            if hhmm < 915:
+                if max_ticks > 0:
+                    break
+                continue
+
+            if sleeve in ("v24_core", "both"):
+                quotes = await adapter.fetch_batch(universe, interval="5m", rng="5d")
+                by_sd: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
+                all_d: set[str] = set()
+                for sym, q in quotes.items():
+                    for b in q.get("bars") or []:
+                        ds = b["d"]
+                        all_d.add(ds)
+                        by_sd.setdefault(sym, {}).setdefault(ds, []).append({
+                            **b, "dateStr": ds, "ts": f"{ds} {b['minutesIst']//60:02d}:{b['minutesIst']%60:02d}:00",
+                        })
+                prev_ds = sorted([d for d in all_d if d < d_str])[-5:]
+                gate, cands = _evaluate_bar_step_core(
+                    d_str, dt.hour * 60 + dt.minute, by_sd, prev_ds, 100000.0, 100000.0, 1.5,
+                    0.0, 0, prev_gate, set(), set(), contract, daily_atr_map, adv_map,
+                    get_eu_open_ist_min(d_str), is_nse_expiry_day(d_str),
+                )
+                prev_gate = gate
+                n_px = (quotes.get("^NSEI") or {}).get("price", 0.0)
+                v_px = (quotes.get("^INDIAVIX") or {}).get("price", 0.0)
+                db.record_heartbeat(mode=mode, p_score=float(gate.get("p_score", 0)), regime=str(gate.get("regime", "IDLE")), nifty_px=n_px, vix_px=v_px, fetch_ms=adapter.last_batch_latency_ms, symbols_ok=len(quotes))
+                print(f"[{dt.strftime('%H:%M:%S')}] v24 fetched={len(quotes)}/{len(universe)} in {adapter.last_batch_latency_ms}ms | regime={gate.get('regime')} P={gate.get('p_score')} cands={len(cands)} | v25_open={len(v25_active)}")
+
+            # Monitor active v25 shadow positions (1m SL strictly before 15:15 flatten)
+            if v25_active:
+                v25_syms = [p["symbol"] for p in v25_active.values()]
+                q25 = await adapter.fetch_batch(v25_syms, interval="1m", rng="1d")
+                eod_m = int(get_session_timings(d_str)["eod_flatten_min"])
+                now_m = dt.hour * 60 + dt.minute
+                closed_ids = []
+                for tid, tkt in v25_active.items():
+                    qb = (q25.get(tkt["symbol"]) or {}).get("bars") or []
+                    if not qb:
+                        continue
+                    last_b = qb[-1]
+                    ex = evaluate_open_dislocation_exit(tkt, qb, eod_min=eod_m, entry_min=555, contract=v25_cfg)
+                    if ex["exit_reason"] == "HARD_SL_HIT" or now_m >= eod_m:
+                        row = {
+                            "Date": d_str, "Sleeve": "v25_open_dislocation", "Symbol": tkt["symbol"],
+                            "Sector": tkt["sector"], "Direction": tkt["direction"], "Playbook": tkt["sleeve"],
+                            "IEP_0909_Px": tkt["iep_0909_px"], "Open_0915_Px": tkt["open_0915_px"],
+                            "Realized_Auction_Slip_Bps": tkt["realized_auction_slip_bps"],
+                            "Entry_Ts": f"{d_str} 09:15:02", "Entry_Px": tkt["entry_px"], "SL_Px": tkt["sl_px"],
+                            "Exit_Ts": f"{d_str} {ex['exit_min']//60:02d}:{ex['exit_min']%60:02d}:00",
+                            "Exit_Px": ex["exit_px"], "Qty": tkt["qty"], "Exit_Reason": ex["exit_reason"],
+                            "Friction": ex["friction"], "Net_PnL": ex["net_pnl"], "Fill_Latency_Sec": 2.0,
+                        }
+                        append_v25_shadow_rows([row])
+                        db.upsert_shadow_trade(row)
+                        db.upsert_shadow_position({"trade_id": tid, "symbol": tkt["symbol"], "direction": tkt["direction"], "playbook": tkt["sleeve"], "entry_ts": row["Entry_Ts"], "entry_px": tkt["entry_px"], "sl_px": tkt["sl_px"], "t1_px": 0.0, "qty": tkt["qty"], "status": "CLOSED", "sleeve": "v25_open_dislocation"})
+                        closed_ids.append(tid)
+                for cid in closed_ids:
+                    v25_active.pop(cid, None)
+
             ticks += 1
             if max_ticks > 0 and ticks >= max_ticks:
                 break
@@ -517,8 +735,9 @@ async def run_live_loop(mode: str = "shadow", max_ticks: int = 0) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Unified Python Intraday Runner (v24.2 — 1:1 intraday_core parity)")
+    parser = argparse.ArgumentParser(description="Unified Python Intraday Runner (v24.2 Core + v25.0 Open-Dislocation Shadow)")
     parser.add_argument("--mode", choices=["shadow", "dry-run", "live-bridge"], default="shadow")
+    parser.add_argument("--sleeve", choices=["v24_core", "v25_open_dislocation", "both"], default="both")
     parser.add_argument("--date", default="2026-12-16", help="YYYY-MM-DD for --mode dry-run")
     parser.add_argument("--compare-gas", action="store_true", help="Write cache/python_vs_gas_diff.csv")
     parser.add_argument("--persist-db", action="store_true", help="Persist dry-run output to data/live_runner.db")
@@ -528,12 +747,19 @@ def main() -> None:
         print(json.dumps(compare_python_vs_gas(), indent=2))
         return
     if args.mode == "dry-run":
-        res = replay_dry_run_date(args.date)
+        if args.sleeve == "v24_core":
+            res = replay_dry_run_date(args.date)
+        elif args.sleeve == "v25_open_dislocation":
+            res = replay_v25_dry_run_date(args.date)
+        else:
+            r24 = replay_dry_run_date(args.date)
+            r25 = replay_v25_dry_run_date(args.date)
+            res = {"ok": True, "mode": "dry-run", "sleeve": "both", "date": args.date, "v24_core": r24, "v25_open_dislocation": r25, "trades": r24.get("trades", []) + r25.get("trades", []), "staged_picks": r25.get("staged_picks", []), "net_pnl": round(r24.get("net_pnl", 0.0) + r25.get("net_pnl", 0.0), 2)}
         if args.persist_db:
             persist_replay_to_db(res)
         print(json.dumps(res, indent=2))
         return
-    asyncio.run(run_live_loop(mode=args.mode))
+    asyncio.run(run_live_loop(mode=args.mode, sleeve=args.sleeve))
 
 
 if __name__ == "__main__":

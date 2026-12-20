@@ -30,7 +30,7 @@ def build_terminal_state() -> Dict[str, Any]:
     db.close()
     qc = json.loads(CACHE_JSON.read_text(encoding="utf-8")) if CACHE_JSON.exists() else {}
     return {
-        "engine_version": "v24.2-APEX-PRIME",
+        "engine_version": "v24.2 + v25.0-SHADOW",
         "cache_as_of": qc.get("as_of_date", ""),
         "cache_bhav": qc.get("bhav_date", ""),
         "cache_stocks": len(qc.get("stocks") or []),
@@ -63,22 +63,44 @@ INDEX_HTML = """<!DOCTYPE html>
   <a href="/reports/v25_promotion_verdict.md" target="_blank">v25 Promotion Verdict</a>
 </div>
 <div class="row" id="kpis"></div>
-<div class="card"><h3>Recent Shadow Trades (SQLite WAL)</h3><table id="trades"></table></div>
+<div class="card">
+  <h3 style="color:#a78bfa;margin-top:0;">v25.0 Open-Dislocation Shadow — Staged 09:09 IEP Picks & Slippage Telemetry</h3>
+  <table id="v25staged"></table>
+</div>
+<div class="card">
+  <h3 style="margin-top:0;">Active v25.0 Shadow Positions</h3>
+  <table id="v25pos"></table>
+</div>
+<div class="card"><h3>Recent Shadow Trades (v24.2 Core + v25.0 Open-Dislocation | SQLite WAL)</h3><table id="trades"></table></div>
 <script>
 async function refresh() {
   const r = await fetch('/api/state'); const d = await r.json();
   const hb = d.last_heartbeat || {};
+  const sp = d.sleeve_pnl || {};
   document.getElementById('kpis').innerHTML = [
     ['Engine', d.engine_version],
     ['Regime / P_Score', `${hb.regime || 'IDLE'} / ${hb.p_score ?? '-'}`],
-    ['Nifty / VIX', `${hb.nifty_px ?? '-'} / ${hb.vix_px ?? '-'}`],
+    ['v24.2 vs v25.0 PnL', `₹${Number(sp.v24_core || 0).toFixed(0)} vs ₹${Number(sp.v25_open_dislocation || 0).toFixed(0)}`],
     ['Last Heartbeat', `${hb.ts_ist || 'NONE'} (${hb.fetch_ms ?? 0}ms)`]
   ].map(([k,v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+
+  const st = d.v25_staged_picks || [];
+  document.getElementById('v25staged').innerHTML =
+    '<tr><th>Date</th><th>Symbol</th><th>Sector</th><th>Dir</th><th>GapATR</th><th>IdioATR</th><th>09:09 IEP</th><th>09:15 Open</th><th>Slip(bps)</th><th>Status</th></tr>' +
+    (st.length ? st.map(p => `<tr><td>${p.date_str}</td><td>${p.symbol}</td><td>${p.sector}</td><td>${p.direction}</td><td>${Number(p.gap_atr).toFixed(2)}</td><td>${Number(p.idio_atr).toFixed(2)}</td><td>${Number(p.iep_0909_px).toFixed(2)}</td><td>${Number(p.open_0915_px||0).toFixed(2)}</td><td>${Number(p.realized_auction_slip_bps||0).toFixed(1)}</td><td>${p.status}</td></tr>`).join('')
+               : '<tr><td colspan="10">No v25.0 09:09 IEP picks staged yet.</td></tr>');
+
+  const ap = (d.open_positions || []).filter(p => p.sleeve === 'v25_open_dislocation');
+  document.getElementById('v25pos').innerHTML =
+    '<tr><th>Symbol</th><th>Dir</th><th>Sleeve</th><th>Entry</th><th>SL</th><th>Qty</th><th>Status</th></tr>' +
+    (ap.length ? ap.map(p => `<tr><td>${p.symbol}</td><td>${p.direction}</td><td>${p.playbook}</td><td>${Number(p.entry_px).toFixed(2)}</td><td>${Number(p.sl_px).toFixed(2)}</td><td>${p.qty}</td><td>${p.status}</td></tr>`).join('')
+               : '<tr><td colspan="7">No active v25.0 shadow positions.</td></tr>');
+
   const rows = d.recent_trades || [];
   document.getElementById('trades').innerHTML =
-    '<tr><th>Date</th><th>Symbol</th><th>Dir</th><th>Playbook</th><th>Entry</th><th>Exit</th><th>Reason</th><th>Lat(s)</th><th>Net(INR)</th></tr>' +
-    (rows.length ? rows.map(t => `<tr><td>${t.date_str}</td><td>${t.symbol}</td><td>${t.direction}</td><td>${t.playbook}</td><td>${t.entry_px}</td><td>${t.exit_px}</td><td>${t.exit_reason}</td><td>${t.fill_latency_sec}</td><td>${Number(t.net_pnl).toFixed(2)}</td></tr>`).join('')
-                 : '<tr><td colspan="9">No shadow trades recorded yet.</td></tr>');
+    '<tr><th>Date</th><th>Sleeve</th><th>Symbol</th><th>Dir</th><th>Playbook</th><th>Entry</th><th>Exit</th><th>Reason</th><th>Slip(bps)</th><th>Net(INR)</th></tr>' +
+    (rows.length ? rows.map(t => `<tr><td>${t.date_str}</td><td>${t.sleeve || 'v24_core'}</td><td>${t.symbol}</td><td>${t.direction}</td><td>${t.playbook}</td><td>${t.entry_px}</td><td>${t.exit_px}</td><td>${t.exit_reason}</td><td>${Number(t.realized_auction_slip_bps||0).toFixed(1)}</td><td>${Number(t.net_pnl).toFixed(2)}</td></tr>`).join('')
+                 : '<tr><td colspan="10">No shadow trades recorded yet.</td></tr>');
 }
 refresh(); setInterval(refresh, 5000);
 </script>

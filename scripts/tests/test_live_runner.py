@@ -114,4 +114,4 @@ def test_phase7_sqlite_wal_p0b_framecheck_and_terminal(tmp_path):
     assert verify_framecheck("Hallucinated quote", "Company announces order win worth Rs 500 Cr from NTPC.") is False
 
     term = build_terminal_state()
-    assert term["engine_version"] == "v24.2-APEX-PRIME"
+    assert term["engine_version"] == "v24.2 + v25.0-SHADOW"
