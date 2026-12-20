@@ -65,9 +65,25 @@ def extract_deal_cr(text: str) -> float:
         return 0.0
 
 
-def fetch_filings_history(months: int = 6, end_date: str = "2026-12-18") -> Dict[str, Any]:
+def fetch_filings_history(months: int = 6, end_date: str = "2026-12-18", universe_mode: str = "core") -> Dict[str, Any]:
     end_dt = datetime.strptime(end_date, "%Y-%m-%d")
-    universe = set(CORE_SECTOR_MAP.keys())
+    if universe_mode == "midsmall":
+        ms_p = ROOT_DIR / "data" / "research" / "nse_midsmall_3yr.parquet"
+        if not ms_p.exists():
+            raise FileNotFoundError(f"Run fetch_nse_midsmall_3yr.py first: {ms_p}")
+        ms_df = pd.read_parquet(ms_p, columns=["symbol", "sector", "Sweet_Spot_Flag"])
+        sub = ms_df[ms_df["Sweet_Spot_Flag"]].drop_duplicates(subset=["symbol"])
+        if sub.empty:
+            sub = ms_df.drop_duplicates(subset=["symbol"])
+        sec_map = {str(r.symbol): str(r.sector) for r in sub.itertuples(index=False)}
+        universe = set(sec_map.keys())
+        out_pq = ROOT_DIR / "data" / "research" / "nse_midsmall_filings.parquet"
+        out_aud = ROOT_DIR / "reports" / "nse_midsmall_filings_audit.json"
+    else:
+        sec_map = CORE_SECTOR_MAP
+        universe = set(CORE_SECTOR_MAP.keys())
+        out_pq = OUT_PARQUET
+        out_aud = OUT_AUDIT
 
     sess = requests.Session()
     sess.headers.update(HEADERS_NSE)
@@ -111,7 +127,7 @@ def fetch_filings_history(months: int = 6, end_date: str = "2026-12-18") -> Dict
                         continue
                     rows.append({
                         "symbol": sym,
-                        "sector": CORE_SECTOR_MAP.get(sym, "UNKNOWN"),
+                        "sector": sec_map.get(sym, "UNKNOWN"),
                         "an_dt": dt_raw,
                         "catalyst_type": cat,
                         "deal_cr": extract_deal_cr(f"{subj} {txt}"),
@@ -129,12 +145,14 @@ def fetch_filings_history(months: int = 6, end_date: str = "2026-12-18") -> Dict
     df = pd.DataFrame(rows)
     if not df.empty:
         df = df.drop_duplicates(subset=["symbol", "an_dt", "catalyst_type", "subject"]).reset_index(drop=True)
-        OUT_PARQUET.parent.mkdir(parents=True, exist_ok=True)
-        df.to_parquet(OUT_PARQUET, index=False)
+        out_pq.parent.mkdir(parents=True, exist_ok=True)
+        df.to_parquet(out_pq, index=False)
 
     cat_counts = df["catalyst_type"].value_counts().to_dict() if not df.empty else {}
     audit = {
         "generated_ist": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S"),
+        "universe_mode": universe_mode,
+        "universe_size": len(universe),
         "warm_status": warm_status,
         "months_requested": months,
         "end_date": end_date,
@@ -144,9 +162,9 @@ def fetch_filings_history(months: int = 6, end_date: str = "2026-12-18") -> Dict
         "windows": window_logs,
         "parquet_saved": bool(not df.empty),
     }
-    OUT_AUDIT.parent.mkdir(parents=True, exist_ok=True)
-    OUT_AUDIT.write_text(json.dumps(audit, indent=2), encoding="utf-8")
-    print(f"Filings audit saved -> {OUT_AUDIT} (rows_kept={audit['rows_kept']}, symbols={audit['symbols_covered']})")
+    out_aud.parent.mkdir(parents=True, exist_ok=True)
+    out_aud.write_text(json.dumps(audit, indent=2), encoding="utf-8")
+    print(f"Filings audit saved -> {out_aud} (rows_kept={audit['rows_kept']}, symbols={audit['symbols_covered']})")
     return audit
 
 
@@ -154,8 +172,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Fetch 6-12m NSE corporate announcements history")
     parser.add_argument("--months", type=int, default=6)
     parser.add_argument("--end-date", default="2026-12-18")
+    parser.add_argument("--universe", choices=["core", "midsmall"], default="core")
     args = parser.parse_args()
-    fetch_filings_history(months=args.months, end_date=args.end_date)
+    fetch_filings_history(months=args.months, end_date=args.end_date, universe_mode=args.universe)
 
 
 if __name__ == "__main__":
