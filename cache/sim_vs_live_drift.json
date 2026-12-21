@@ -1,7 +1,7 @@
 {
-  "generated_ist": "2026-12-20 19:01:35",
+  "generated_ist": "2026-12-21 08:11:34",
   "contract_schema_version": "24.2.0",
-  "cache_as_of_date": "2026-12-19",
+  "cache_as_of_date": "2026-12-21",
   "nse_txn_pct": 3.07e-05,
   "slippage_mode": "ADV_TIERED_BPS",
   "archive": {
