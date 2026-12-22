@@ -52,14 +52,14 @@ jobs:
           INTRADAY_BRIDGE_SECRET: ${{ secrets.INTRADAY_BRIDGE_SECRET }}
         run: python scripts/archive_5m_and_drift.py --archive --drift-check
 
-      - name: Run Cross-Language & Core Unit Verification
-        run: python -m pytest scripts/tests/test_intraday_core.py -v
+      - name: Run Full Python Test Suite
+        run: python -m pytest scripts/tests/ -v
 
       - name: Commit and push Quant Daily Cache & Archive
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add cache/quant_daily_cache.json cache/bhav_ats_history.json cache/sim_vs_live_drift.json data/nse_5m_archive.parquet || true
+          git add cache/quant_daily_cache.json cache/bhav_ats_history.json cache/sim_vs_live_drift.json cache/v25_midsmall_t1_state.json cache/v25_midsmall_60d_history.json data/nse_5m_archive.parquet data/archive_5m/*.parquet || true
           if ! git diff --cached --quiet; then
             git commit -m "quant_factory(${{ github.event.inputs.mode || 'archive' }}): update cache/archive [skip ci]"
             git push

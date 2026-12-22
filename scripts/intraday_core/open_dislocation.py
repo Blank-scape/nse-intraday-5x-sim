@@ -36,18 +36,26 @@ def build_causal_pre0908_blackout_set(
     filings_df: pd.DataFrame,
     trading_dates: List[str],
     contract: Optional[Dict[str, Any]] = None,
+    direction: Optional[str] = None,
 ) -> Set[Tuple[str, str]]:
     """
     Build strictly causal `(symbol, target_date_str)` blackout pairs from NSE filings.
     Only filings in `excluded_categories` released strictly before `T 09:08:00 IST`
     affect `T`; filings at or after `09:08:00 IST` shift to the next trading day `T+1`.
+    When `direction` is `"LONG"` or `"SHORT"`, honors `excluded_categories_long` /
+    `excluded_categories_short` (v25.1: EARNINGS exempted on Longs).
     """
     cfg = contract or load_v25_contract()
     blk_cfg = cfg.get("filing_blackout") or {}
     if not blk_cfg.get("enabled", True) or filings_df is None or filings_df.empty or not trading_dates:
         return set()
 
-    excl_cats = set(blk_cfg.get("excluded_categories") or ["REGULATORY_SHOCK", "BLOCK_OVERHANG", "GUIDANCE_CUT", "EARNINGS"])
+    if direction and str(direction).upper() == "LONG" and blk_cfg.get("excluded_categories_long"):
+        excl_cats = set(blk_cfg["excluded_categories_long"])
+    elif direction and str(direction).upper() == "SHORT" and blk_cfg.get("excluded_categories_short"):
+        excl_cats = set(blk_cfg["excluded_categories_short"])
+    else:
+        excl_cats = set(blk_cfg.get("excluded_categories") or ["REGULATORY_SHOCK", "BLOCK_OVERHANG", "GUIDANCE_CUT", "EARNINGS"])
     t_sorted = sorted(set(trading_dates))
     t_arr = np.array(t_sorted)
     out: Set[Tuple[str, str]] = set()
@@ -153,21 +161,31 @@ def rank_preopen_dislocation_candidates(
     nifty_iep_gap_pct: float,
     date_str: str,
     blackout_set: Optional[Set[Tuple[str, str]]] = None,
+    blackout_long_set: Optional[Set[Tuple[str, str]]] = None,
+    blackout_short_set: Optional[Set[Tuple[str, str]]] = None,
+    fno_ban_set: Optional[Set[str]] = None,
     contract: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """
     Rank pre-open (`09:08–09:12 IST`) dislocation candidates strictly causally
-    using ONLY T-1 state, stock IEP, Nifty 50 IEP gap, and `< 09:08` filings.
+    using ONLY T-1 state, stock IEP, Nifty 50 IEP gap, F&O ban list, and `< 09:08` filings.
     """
     cfg = contract or load_v25_contract()
     u_cfg = cfg["universe"]
     l_cfg = cfg["sleeves"]["long_gap_dn"]
     s_cfg = cfg["sleeves"]["short_gap_up"]
     p_cfg = cfg["portfolio"]
-    blk = blackout_set or set()
+    blk_all = blackout_set or set()
+    blk_l = blackout_long_set if blackout_long_set is not None else blk_all
+    blk_s = blackout_short_set if blackout_short_set is not None else blk_all
+    ban_u = {str(s).upper() for s in (fno_ban_set or set())}
 
     p_min = float(u_cfg["price_min_inr"])
     p_max = float(u_cfg["price_max_inr"])
+    adv_min = float(u_cfg["adv_min_inr"])
+    adv_max = float(u_cfg["adv_max_inr"])
+    atr_min = float(u_cfg["daily_atr_min_pct"])
+    atr_max = float(u_cfg["daily_atr_max_pct"])
     max_slots = int(p_cfg["max_slots_per_day"])
     max_per_sec = int(p_cfg["max_slots_per_sector"])
 
@@ -177,13 +195,17 @@ def rank_preopen_dislocation_candidates(
         st = t1_state.get(sym_u)
         if not st:
             continue
-        if (sym_u, str(date_str)) in blk:
+        if u_cfg.get("exclude_fno_ban", True) and (sym_u in ban_u or bool(st.get("fo_ban", False))):
+            continue
+        adv_v = float(st.get("adv_inr", 0.0))
+        atr_v = float(st.get("atr14_pct", 0.0))
+        if not (adv_min <= adv_v <= adv_max) or not (atr_min <= atr_v <= atr_max):
             continue
         px = float(iep_px)
         if not (p_min <= px <= p_max):
             continue
         prev_c = float(st["prev_close"])
-        atr = max(0.8, float(st["atr14_pct"]))
+        atr = max(0.8, atr_v)
         if prev_c <= 0:
             continue
         gap_pct = (px / prev_c - 1.0) * 100.0
@@ -195,6 +217,7 @@ def rank_preopen_dislocation_candidates(
         sl_pct = 0.0
         if (
             l_cfg.get("enabled", True)
+            and (sym_u, str(date_str)) not in blk_l
             and gap_atr <= float(l_cfg["gap_atr_max"])
             and idio_atr >= float(l_cfg["idio_atr_min_vs_nifty_iep"])
             and ((not l_cfg.get("require_prev_close_above_sma50", True)) or st["above_50dma"])
@@ -206,6 +229,7 @@ def rank_preopen_dislocation_candidates(
             )
         elif (
             s_cfg.get("enabled", True)
+            and (sym_u, str(date_str)) not in blk_s
             and gap_atr >= float(s_cfg["gap_atr_min"])
             and idio_atr >= float(s_cfg["idio_atr_min_vs_nifty_iep"])
             and ((not s_cfg.get("require_prev_close_above_sma50", True)) or st["above_50dma"])
@@ -293,13 +317,16 @@ def size_open_dislocation_ticket(
     raw_sl = px * (1.0 - sl_pct) if direction == "LONG" else px * (1.0 + sl_pct)
     sl_px = nudge_odd_stop(raw_sl, direction)
 
+    # Keep entry_px unslipped at open_0915_px; modeled opening-auction slippage
+    # is booked ONCE inside `evaluate_open_dislocation_exit()` friction (no double-counting).
     slip_bps = float(ex_cfg.get("modeled_opening_auction_slip_bps", 15.0))
-    eff_entry = round(px * (1.0 + slip_bps / 10000.0) if direction == "LONG" else px * (1.0 - slip_bps / 10000.0), 2)
+    eff_entry = round(px, 2)
     iep_px = float(candidate.get("iep_0909_px") or px)
     realized_auction_slip_bps = round((((px / iep_px) - 1.0) * 10000.0) * (1.0 if direction == "LONG" else -1.0), 1) if iep_px > 0 else 0.0
 
     return {
         "ok": True,
+        "date": str(candidate.get("date", "")),
         "symbol": candidate["symbol"],
         "sector": candidate["sector"],
         "sleeve": candidate["sleeve"],
@@ -314,6 +341,7 @@ def size_open_dislocation_ticket(
         "risk_inr": round(qty * abs(eff_entry - sl_px), 2),
         "mis_leverage": mis_lev,
         "adv_inr": float(candidate.get("adv_inr", 5e8)),
+        "modeled_entry_slip_bps": slip_bps,
         "realized_auction_slip_bps": realized_auction_slip_bps,
     }
 
@@ -326,24 +354,40 @@ def evaluate_open_dislocation_exit(
     contract: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Evaluate `v25.0-OPEN-DISLOCATION` exit over post-fill 1m/5m bars:
-      - Check hard SL strictly BEFORE `15:15` flatten on every bar.
-      - Zero `65m` stagnation cut (verified to kill mean-reversion recovery).
-      - Exact Zerodha 2026 `0.00307%` + `ADV_TIERED_BPS` friction.
+    Evaluate `v25.0/v25.1-OPEN-DISLOCATION` exit over post-fill 1m/5m bars:
+      - Filters strictly to `ticket["date"]` (when bar date is present) & `minutesIst >= entry_min`.
+      - Pessimistic gap-through stop fill: `min(sl_px, b["o"])` Long, `max(sl_px, b["o"])` Short.
+      - Zero `65m` stagnation cut.
+      - Non-double-counted friction: Zerodha 2026 `0.00307%` + `modeled_opening_auction_slip_bps`
+        (entry leg) + `ADV_TIERED_BPS` (exit leg).
     """
+    cfg = contract or load_v25_contract()
     direction = str(ticket["direction"]).upper()
     entry_px = float(ticket["entry_px"])
     sl_px = float(ticket["sl_px"])
     qty = int(ticket["qty"])
     adv_inr = float(ticket.get("adv_inr", 5e8))
+    tkt_date = str(ticket.get("date") or "")[:10]
+    entry_slip_bps = float(ticket.get("modeled_entry_slip_bps", cfg["execution_and_friction"].get("modeled_opening_auction_slip_bps", 15.0)))
 
     exit_px = entry_px
     exit_min = entry_min
     exit_reason = f"EOD_{eod_min}"
     for b in bars_after:
+        b_date = str(b.get("d") or b.get("dateStr") or "")[:10]
+        if tkt_date and b_date and b_date != tkt_date:
+            continue
         m = int(b["minutesIst"])
-        if (direction == "LONG" and float(b["l"]) <= sl_px) or (direction == "SHORT" and float(b["h"]) >= sl_px):
-            exit_px = sl_px
+        if m < entry_min:
+            continue
+        bo = float(b.get("o", b.get("c", entry_px)))
+        if direction == "LONG" and float(b["l"]) <= sl_px:
+            exit_px = min(sl_px, bo)
+            exit_min = m
+            exit_reason = "HARD_SL_HIT"
+            break
+        if direction == "SHORT" and float(b["h"]) >= sl_px:
+            exit_px = max(sl_px, bo)
             exit_min = m
             exit_reason = "HARD_SL_HIT"
             break
@@ -353,12 +397,11 @@ def evaluate_open_dislocation_exit(
             exit_reason = f"EOD_{eod_min}"
             break
 
-    hhmm_in = (entry_min // 60) * 100 + (entry_min % 60)
     hhmm_out = (exit_min // 60) * 100 + (exit_min % 60)
     stat = ZerodhaMisFriction.calculate(direction, qty, entry_px, exit_px, include_slippage=False, exit_legs=1)
-    s_in = estimate_adv_tiered_exec_cost(entry_px, qty, adv_inr=adv_inr, side=("BUY" if direction == "LONG" else "SELL"), hhmm=hhmm_in)
+    entry_slip_inr = entry_px * qty * (entry_slip_bps / 10000.0)
     s_out = estimate_adv_tiered_exec_cost(exit_px, qty, adv_inr=adv_inr, side=("SELL" if direction == "LONG" else "BUY"), hhmm=hhmm_out)
-    friction = float(stat.total) + float(s_in["total_inr"]) + float(s_out["total_inr"])
+    friction = float(stat.total) + entry_slip_inr + float(s_out["total_inr"])
     gross = ((exit_px - entry_px) if direction == "LONG" else (entry_px - exit_px)) * qty
     net = gross - friction
 

@@ -103,36 +103,48 @@ function doPost(e) {
     if (!auth.ok) return _bridgeJson_({ ok: false, error: auth.reason });
 
     const action = String(body.action || "").trim();
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-
-    if (action === "sync_shadow") {
-      const rows = Array.isArray(body.rows) ? body.rows : [];
-      let sh = ss.getSheetByName("Shadow_Python_Log");
-      if (!sh) {
-        sh = ss.insertSheet("Shadow_Python_Log");
-        sh.getRange(1, 1, 1, 12).setValues([["Date", "Symbol", "Direction", "Playbook", "Entry_Ts", "Entry_Px", "Exit_Ts", "Exit_Px", "Qty", "Exit_Reason", "Friction", "Net_PnL"]]);
-      }
-      if (rows.length > 0) {
-        const startRow = sh.getLastRow() + 1;
-        sh.getRange(startRow, 1, rows.length, rows[0].length).setValues(rows);
-      }
-      return _bridgeJson_({ ok: true, action: "sync_shadow", written: rows.length });
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(5000)) {
+      return _bridgeJson_({ ok: false, error: "LOCK_BUSY_RETRY" });
     }
+    try {
+      const ss = SpreadsheetApp.getActiveSpreadsheet();
 
-    if (action === "sync_live") {
-      const sheetName = String(body.sheet || "").trim();
-      const rangeA1 = String(body.range || "").trim();
-      const values = Array.isArray(body.values) ? body.values : [];
-      if (!sheetName || !rangeA1 || values.length === 0) {
-        return _bridgeJson_({ ok: false, error: "MISSING_LIVE_FIELDS" });
+      if (action === "sync_shadow") {
+        const rows = Array.isArray(body.rows) ? body.rows : [];
+        let sh = ss.getSheetByName("Shadow_Python_Log");
+        if (!sh) {
+          sh = ss.insertSheet("Shadow_Python_Log");
+          sh.getRange(1, 1, 1, 12).setValues([["Date", "Symbol", "Direction", "Playbook", "Entry_Ts", "Entry_Px", "Exit_Ts", "Exit_Px", "Qty", "Exit_Reason", "Friction", "Net_PnL"]]);
+        }
+        if (rows.length > 0) {
+          const startRow = sh.getLastRow() + 1;
+          sh.getRange(startRow, 1, rows.length, rows[0].length).setValues(rows);
+        }
+        return _bridgeJson_({ ok: true, action: "sync_shadow", written: rows.length });
       }
-      const sh = ss.getSheetByName(sheetName);
-      if (!sh) return _bridgeJson_({ ok: false, error: "SHEET_NOT_FOUND:" + sheetName });
-      sh.getRange(rangeA1).setValues(values);
-      return _bridgeJson_({ ok: true, action: "sync_live", written_rows: values.length });
-    }
 
-    return _bridgeJson_({ ok: false, error: "UNKNOWN_ACTION:" + action });
+      if (action === "sync_live") {
+        const ALLOWLIST = ["Shadow_Python_Log"];
+        const sheetName = String(body.sheet || "").trim();
+        const rangeA1 = String(body.range || "").trim();
+        const values = Array.isArray(body.values) ? body.values : [];
+        if (!sheetName || !rangeA1 || values.length === 0) {
+          return _bridgeJson_({ ok: false, error: "MISSING_LIVE_FIELDS" });
+        }
+        if (ALLOWLIST.indexOf(sheetName) === -1) {
+          return _bridgeJson_({ ok: false, error: "SHEET_NOT_ALLOWLISTED:" + sheetName });
+        }
+        const sh = ss.getSheetByName(sheetName);
+        if (!sh) return _bridgeJson_({ ok: false, error: "SHEET_NOT_FOUND:" + sheetName });
+        sh.getRange(rangeA1).setValues(values);
+        return _bridgeJson_({ ok: true, action: "sync_live", written_rows: values.length });
+      }
+
+      return _bridgeJson_({ ok: false, error: "UNKNOWN_ACTION:" + action });
+    } finally {
+      lock.releaseLock();
+    }
   } catch (err) {
     return _bridgeJson_({ ok: false, error: String((err && err.message) || err) });
   }

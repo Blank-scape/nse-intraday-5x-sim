@@ -1,10 +1,10 @@
 {
-  "schema_version": "25.0.0",
-  "engine_version": "v25.0-OPEN-DISLOCATION",
+  "schema_version": "25.1.0",
+  "engine_version": "v25.1-OPEN-DISLOCATION",
   "status": "SHADOW_ONLY_PARALLEL_TO_V24_2",
   "universe": {
     "source": "MIDCAP_150_AND_SMALLCAP_250_SWEET_SPOT",
-    "adv_min_inr": 200000000.0,
+    "adv_min_inr": 500000000.0,
     "adv_max_inr": 2500000000.0,
     "daily_atr_min_pct": 2.2,
     "daily_atr_max_pct": 7.5,
@@ -60,8 +60,19 @@
   },
   "filing_blackout": {
     "enabled": true,
-    "causal_window_note": "Strictly T-1 >= 15:30 IST to T < 09:08:00 IST only; filings >= 09:08 shift to T+1",
+    "causal_window_note": "Strictly T-1 >= 15:30 IST to T < 09:08:00 IST only; filings >= 09:08 shift to T+1. EARNINGS exempted on Longs (BLACKOUT_NO_EARN_LONG verified Phase 11).",
     "excluded_categories": [
+      "REGULATORY_SHOCK",
+      "BLOCK_OVERHANG",
+      "GUIDANCE_CUT",
+      "EARNINGS"
+    ],
+    "excluded_categories_long": [
+      "REGULATORY_SHOCK",
+      "BLOCK_OVERHANG",
+      "GUIDANCE_CUT"
+    ],
+    "excluded_categories_short": [
       "REGULATORY_SHOCK",
       "BLOCK_OVERHANG",
       "GUIDANCE_CUT",

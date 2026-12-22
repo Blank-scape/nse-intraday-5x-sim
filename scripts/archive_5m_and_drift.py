@@ -27,13 +27,38 @@ from quant_factory import UNIVERSE_SYMBOLS
 
 IST = ZoneInfo("Asia/Kolkata")
 ARCHIVE_PATH = ROOT_DIR / "data" / "nse_5m_archive.parquet"
+ARCHIVE_PARTS_DIR = ROOT_DIR / "data" / "archive_5m"
 DRIFT_JSON_PATH = ROOT_DIR / "cache" / "sim_vs_live_drift.json"
 CONTRACT_PATH = ROOT_DIR / "config" / "strategy_contract.json"
 CACHE_JSON_PATH = ROOT_DIR / "cache" / "quant_daily_cache.json"
 
 
-def append_5m_bars_to_archive(frames: Dict[str, pd.DataFrame], archive_path: Path = ARCHIVE_PATH) -> Dict[str, Any]:
-    """Append symbol -> OHLCV DataFrame rows into deduplicated 5m Parquet archive."""
+def load_5m_archive(legacy_path: Path = ARCHIVE_PATH, parts_dir: Path = ARCHIVE_PARTS_DIR) -> pd.DataFrame:
+    """Transparently merge legacy `data/nse_5m_archive.parquet` + monthly `data/archive_5m/YYYY-MM.parquet`."""
+    frames: List[pd.DataFrame] = []
+    if Path(legacy_path).exists():
+        frames.append(pd.read_parquet(legacy_path))
+    p_dir = Path(parts_dir)
+    if p_dir.exists():
+        for pf in sorted(p_dir.glob("*.parquet")):
+            frames.append(pd.read_parquet(pf))
+    if not frames:
+        return pd.DataFrame()
+    comb = pd.concat(frames, ignore_index=True)
+    return comb.drop_duplicates(subset=["symbol", "ts_ist"], keep="last").sort_values(["date_str", "symbol", "ts_ist"]).reset_index(drop=True)
+
+
+def append_5m_bars_to_archive(
+    frames: Dict[str, pd.DataFrame],
+    archive_path: Path = ARCHIVE_PATH,
+    parts_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """
+    Append symbol -> OHLCV DataFrame rows into deduplicated monthly Parquet partitions
+    under `data/archive_5m/YYYY-MM.parquet` (so daily CI commits stay small).
+    When a custom `archive_path` is passed without `parts_dir`, writes directly to `archive_path`
+    for backward-compatible unit tests.
+    """
     rows: List[pd.DataFrame] = []
     for sym, df in frames.items():
         if df is None or df.empty:
@@ -62,17 +87,43 @@ def append_5m_bars_to_archive(frames: Dict[str, pd.DataFrame], archive_path: Pat
         return {"ok": False, "reason": "NO_BARS", "rows_total": 0}
 
     new_df = pd.concat(rows, ignore_index=True)
+    use_monthly = (parts_dir is not None) or (Path(archive_path) == ARCHIVE_PATH)
+    if use_monthly:
+        p_dir = Path(parts_dir) if parts_dir is not None else ARCHIVE_PARTS_DIR
+        p_dir.mkdir(parents=True, exist_ok=True)
+        written_parts: List[str] = []
+        new_df["_ym"] = new_df["date_str"].str[:7]
+        for ym, grp in new_df.groupby("_ym"):
+            part_file = p_dir / f"{ym}.parquet"
+            g_clean = grp.drop(columns=["_ym"])
+            if part_file.exists():
+                comb_p = pd.concat([pd.read_parquet(part_file), g_clean], ignore_index=True)
+            else:
+                comb_p = g_clean
+            comb_p = comb_p.drop_duplicates(subset=["symbol", "ts_ist"], keep="last").sort_values(["date_str", "symbol", "ts_ist"]).reset_index(drop=True)
+            comb_p.to_parquet(part_file, index=False, compression="snappy")
+            written_parts.append(part_file.name)
+        merged = load_5m_archive(archive_path, p_dir)
+        return {
+            "ok": True,
+            "mode": "monthly_partitioned",
+            "parts_updated": written_parts,
+            "rows_total": int(len(merged)),
+            "dates": sorted(merged["date_str"].unique().tolist()),
+            "symbols_count": int(merged["symbol"].nunique()),
+        }
+
+    archive_path = Path(archive_path)
     archive_path.parent.mkdir(parents=True, exist_ok=True)
     if archive_path.exists():
-        old_df = pd.read_parquet(archive_path)
-        combined = pd.concat([old_df, new_df], ignore_index=True)
+        combined = pd.concat([pd.read_parquet(archive_path), new_df], ignore_index=True)
     else:
         combined = new_df
-
     combined = combined.drop_duplicates(subset=["symbol", "ts_ist"], keep="last").sort_values(["date_str", "symbol", "ts_ist"]).reset_index(drop=True)
     combined.to_parquet(archive_path, index=False, compression="snappy")
     return {
         "ok": True,
+        "mode": "single_file",
         "rows_total": int(len(combined)),
         "dates": sorted(combined["date_str"].unique().tolist()),
         "symbols_count": int(combined["symbol"].nunique()),
@@ -179,9 +230,10 @@ def compute_sim_vs_live_drift(offline: bool = False, bridge_payload: Optional[Di
     cache_obj = json.loads(CACHE_JSON_PATH.read_text(encoding="utf-8")) if CACHE_JSON_PATH.exists() else {}
 
     df_arch: Optional[pd.DataFrame] = None
-    archive_stats: Dict[str, Any] = {"exists": ARCHIVE_PATH.exists(), "rows_total": 0, "dates_count": 0}
-    if ARCHIVE_PATH.exists():
-        df_arch = pd.read_parquet(ARCHIVE_PATH)
+    archive_stats: Dict[str, Any] = {"exists": ARCHIVE_PATH.exists() or ARCHIVE_PARTS_DIR.exists(), "rows_total": 0, "dates_count": 0}
+    merged_arch = load_5m_archive(ARCHIVE_PATH, ARCHIVE_PARTS_DIR)
+    if not merged_arch.empty:
+        df_arch = merged_arch
         archive_stats = {
             "exists": True,
             "rows_total": int(len(df_arch)),

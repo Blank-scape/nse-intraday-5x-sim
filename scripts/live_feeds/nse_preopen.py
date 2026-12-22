@@ -23,6 +23,15 @@ IST = ZoneInfo("Asia/Kolkata")
 NSE_HOME = "https://www.nseindia.com/"
 NSE_PREOPEN_ALL = "https://www.nseindia.com/api/market-data-pre-open?key=ALL"
 NSE_PREOPEN_NIFTY = "https://www.nseindia.com/api/market-data-pre-open?key=NIFTY"
+NSE_CORP_ANN = "https://www.nseindia.com/api/corporate-announcements?index=equities"
+NIFTY50_CONSTITUENTS = frozenset({
+    "ADANIENT", "ADANIPORTS", "APOLLOHOSP", "ASIANPAINT", "AXISBANK", "BAJAJ-AUTO", "BAJFINANCE", "BAJAJFINSV",
+    "BEL", "BHARTIARTL", "CIPLA", "COALINDIA", "DRREDDY", "EICHERMOT", "ETERNAL", "GRASIM", "HCLTECH",
+    "HDFCBANK", "HDFCLIFE", "HEROMOTOCO", "HINDALCO", "HINDUNILVR", "ICICIBANK", "INDUSINDBK", "INFY",
+    "ITC", "JIOFIN", "JSWSTEEL", "KOTAKBANK", "LT", "M&M", "MARUTI", "NESTLEIND", "NTPC", "ONGC",
+    "POWERGRID", "RELIANCE", "SBILIFE", "SBIN", "SHRIRAMFIN", "SUNPHARMA", "TATACONSUM", "TATAMOTORS",
+    "TATASTEEL", "TCS", "TECHM", "TITAN", "TRENT", "ULTRACEMCO", "WIPRO",
+})
 DEFAULT_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -84,10 +93,14 @@ def parse_nse_preopen_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
         except (TypeError, ValueError):
             pass
     elif iep_map and prev_close_map:
-        # Equal-weight fallback ONLY if index header missing
-        diffs = [((iep_map[s] / prev_close_map[s]) - 1.0) * 100.0 for s in iep_map if s in prev_close_map and prev_close_map[s] > 0]
-        if diffs:
-            nifty_iep_gap_pct = float(sum(diffs) / len(diffs))
+        # Strict Nifty 50 constituent average ONLY (never all ~2,000 NSE stocks!)
+        n50_diffs = [
+            ((iep_map[s] / prev_close_map[s]) - 1.0) * 100.0
+            for s in iep_map
+            if s in NIFTY50_CONSTITUENTS and s in prev_close_map and prev_close_map[s] > 0
+        ]
+        if n50_diffs:
+            nifty_iep_gap_pct = float(sum(n50_diffs) / len(n50_diffs))
 
     return {
         "iep_map": iep_map,
@@ -95,6 +108,94 @@ def parse_nse_preopen_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
         "nifty_iep_gap_pct": round(nifty_iep_gap_pct, 3),
         "count": len(iep_map),
     }
+
+
+def filter_prev_close_split_anomalies(
+    iep_map: Dict[str, float],
+    nse_prev_close_map: Dict[str, float],
+    t1_state: Dict[str, Dict[str, Any]],
+    max_pct_diff: float = 2.0,
+) -> tuple[Dict[str, float], List[Dict[str, Any]]]:
+    """
+    Compare NSE Pre-Open `previousClose` vs `v25_t1_state[sym]["prev_close"]`.
+    Skip & log any symbol with `> max_pct_diff` discrepancy (guards overnight splits/bonuses).
+    """
+    clean: Dict[str, float] = {}
+    skipped: List[Dict[str, Any]] = []
+    for sym, iep_px in iep_map.items():
+        sym_u = str(sym).upper()
+        st = t1_state.get(sym_u)
+        nse_pc = float(nse_prev_close_map.get(sym_u, 0.0) or 0.0)
+        if st and nse_pc > 0 and float(st.get("prev_close", 0.0)) > 0:
+            t1_pc = float(st["prev_close"])
+            diff_pct = abs((nse_pc / t1_pc) - 1.0) * 100.0
+            if diff_pct > float(max_pct_diff):
+                skipped.append({"symbol": sym_u, "nse_prev_close": nse_pc, "t1_prev_close": t1_pc, "diff_pct": round(diff_pct, 2)})
+                continue
+        clean[sym_u] = float(iep_px)
+    return clean, skipped
+
+
+async def fetch_preopen_neg_filings(
+    date_str: str,
+    timeout_sec: float = 8.0,
+) -> tuple[set[tuple[str, str]], set[tuple[str, str]], str]:
+    """
+    Fetch live NSE corporate announcements for strictly causal pre-09:08 blackout
+    (returns `(blackout_long, blackout_short, status_msg)` — never fabricates data).
+    """
+    import re
+
+    excl_long = {"REGULATORY_SHOCK", "BLOCK_OVERHANG", "GUIDANCE_CUT"}
+    excl_short = {"REGULATORY_SHOCK", "BLOCK_OVERHANG", "GUIDANCE_CUT", "EARNINGS"}
+    blk_l: set[tuple[str, str]] = set()
+    blk_s: set[tuple[str, str]] = set()
+    timeout = aiohttp.ClientTimeout(total=timeout_sec)
+    jar = aiohttp.CookieJar()
+    try:
+        async with aiohttp.ClientSession(headers=DEFAULT_HEADERS, cookie_jar=jar, timeout=timeout) as sess:
+            async with sess.get(NSE_HOME) as r_h:
+                await r_h.read()
+            async with sess.get(NSE_CORP_ANN) as r_a:
+                if r_a.status != 200:
+                    return blk_l, blk_s, f"NSE_ANN_HTTP_{r_a.status}"
+                rows = await r_a.json(content_type=None)
+        if not isinstance(rows, list):
+            return blk_l, blk_s, "NSE_ANN_INVALID_JSON"
+        cutoff = datetime.strptime(f"{date_str} 09:08:00", "%Y-%m-%d %H:%M:%S")
+        for item in rows[:400]:
+            if not isinstance(item, dict):
+                continue
+            sym = str(item.get("symbol") or "").strip().upper()
+            ts_s = str(item.get("an_dt") or "").strip()
+            txt = f"{item.get('desc', '')} {item.get('attchmntText', '')}".lower()
+            if not sym or not ts_s:
+                continue
+            try:
+                dt = datetime.strptime(ts_s, "%d-%b-%Y %H:%M:%S")
+            except Exception:
+                continue
+            if dt >= cutoff:
+                continue
+            # Only look at announcements from last ~48h
+            if (cutoff - dt).total_seconds() > 48 * 3600:
+                continue
+            cat = ""
+            if re.search(r"financial result|earnings|unaudited|audited result|q[1-4]\s*fy", txt):
+                cat = "EARNINGS"
+            elif re.search(r"penalty|show cause|sebi|rbi|usfda.*warning|import alert|litigation|raids|search|suspension|insolvency", txt):
+                cat = "REGULATORY_SHOCK"
+            elif re.search(r"offer for sale|ofs\b|block deal|pledge|invocation", txt):
+                cat = "BLOCK_OVERHANG"
+            elif re.search(r"guidance.*cut|lower.*guidance|profit warning|material adverse", txt):
+                cat = "GUIDANCE_CUT"
+            if cat in excl_long:
+                blk_l.add((sym, date_str))
+            if cat in excl_short:
+                blk_s.add((sym, date_str))
+        return blk_l, blk_s, "OK"
+    except Exception as exc:
+        return blk_l, blk_s, f"EXC_{type(exc).__name__}:{str(exc)[:80]}"
 
 
 class NSEPreOpenAdapter:

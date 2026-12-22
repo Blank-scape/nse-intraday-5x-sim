@@ -157,9 +157,14 @@ def fetch_latest_sec_bhav(s: requests.Session, ref_date: datetime, lookback_days
                 trades = float(str(row.get(" NO_OF_TRADES", row.get("NO_OF_TRADES", "0"))).strip() or 0)
                 deliv_raw = str(row.get(" DELIV_PER", row.get("DELIV_PER", "0"))).strip()
                 deliv = float(deliv_raw) if deliv_raw not in ("", "-", "NA") else 0.0
+                open_p = float(str(row.get(" OPEN_PRICE", row.get("OPEN_PRICE", "0"))).strip() or 0)
+                high_p = float(str(row.get(" HIGH_PRICE", row.get("HIGH_PRICE", "0"))).strip() or 0)
+                low_p = float(str(row.get(" LOW_PRICE", row.get("LOW_PRICE", "0"))).strip() or 0)
                 close = float(str(row.get(" CLOSE_PRICE", row.get("CLOSE_PRICE", "0"))).strip() or 0)
+                turn_lacs = float(str(row.get(" TURNOVER_LACS", row.get("TURNOVER_LACS", "0"))).strip() or 0)
+                turnover = turn_lacs * 1e5 if turn_lacs > 0 else (qty * close)
                 ats = (qty / trades) if trades > 0 else 0.0
-                out[sym] = {"qty": qty, "trades": trades, "ats": ats, "deliv_pct": deliv, "close": close}
+                out[sym] = {"qty": qty, "trades": trades, "ats": ats, "deliv_pct": deliv, "open": open_p, "high": high_p, "low": low_p, "close": close, "turnover": turnover}
             if out:
                 return d.strftime("%Y-%m-%d"), out
         except Exception:
@@ -1018,7 +1023,146 @@ def build_quant_daily_cache(
         print(f"REFUSE_OVERWRITE_EMPTY_CACHE | bhav_date={bhav_date!r} | sec_list_len={len(sec_list_map)} | keeping existing {target_path.name}")
         return payload
     _atomic_write_json(target_path, payload)
+
+    # Phase 11 Step 2: Update rolling 321-stock v25 T-1 Mid/Smallcap state + 60d history
+    if not offline and mode in ("eod", "premarket"):
+        try:
+            update_v25_midsmall_state(bhav_date or "", bhav_today, fo_ban, _mis_lev_map, now_ist)
+        except Exception as exc:
+            print(f"V25_STATE_UPDATE_WARN | {type(exc).__name__}: {str(exc)[:120]}")
     return payload
+
+
+V25_HIST_JSON = CACHE_DIR / "v25_midsmall_60d_history.json"
+V25_STATE_JSON = CACHE_DIR / "v25_midsmall_t1_state.json"
+V25_MS_PARQUET = ROOT_DIR / "data" / "research" / "nse_midsmall_3yr.parquet"
+
+
+def update_v25_midsmall_state(
+    bhav_date: str,
+    bhav_today: Dict[str, Dict[str, float]],
+    fo_ban: List[str],
+    mis_map: Dict[str, Dict[str, Any]],
+    now_ist: datetime,
+    hist_path: Path = V25_HIST_JSON,
+    state_path: Path = V25_STATE_JSON,
+    seed_parquet: Path = V25_MS_PARQUET,
+) -> Dict[str, Any]:
+    """
+    Maintain compact rolling 60-day OHLC+turnover history (`v25_midsmall_60d_history.json`)
+    and export strictly T-1 causal `v25_midsmall_t1_state.json` for eligible Midcap 150 +
+    Smallcap 250 stocks (`MIS >= 4x`). Atomic non-empty write guard refuses overwrite if
+    `bhav_date == ""` or `< 150` stocks.
+    """
+    if not str(bhav_date or "").strip() and state_path.exists():
+        print("REFUSE_V25_STATE_OVERWRITE | bhav_date is empty")
+        return {"ok": False, "reason": "EMPTY_BHAV_DATE"}
+
+    hist_obj: Dict[str, Any] = {"sectors": {}, "series": {}}
+    if hist_path.exists():
+        try:
+            hist_obj = json.loads(hist_path.read_text(encoding="utf-8"))
+        except Exception:
+            hist_obj = {"sectors": {}, "series": {}}
+    elif seed_parquet.exists():
+        import pandas as pd
+
+        ms_df = pd.read_parquet(seed_parquet)
+        if "Sweet_Spot_Flag" in ms_df.columns:
+            eligible_syms = sorted(ms_df[ms_df["mis_leverage"] >= 4.0]["symbol"].unique().tolist())
+        else:
+            eligible_syms = sorted(ms_df["symbol"].unique().tolist())
+        ms_el = ms_df[ms_df["symbol"].isin(set(eligible_syms))].sort_values(["symbol", "date_str"])
+        sectors: Dict[str, str] = {}
+        series: Dict[str, List[List[Any]]] = {}
+        for sym, grp in ms_el.groupby("symbol"):
+            tail = grp.tail(60)
+            sym_u = str(sym).upper()
+            sectors[sym_u] = str(tail["sector"].iloc[-1])
+            rows = []
+            for r in tail.itertuples(index=False):
+                turn = float(r.Turnover_INR) if ("Turnover_INR" in tail.columns and math.isfinite(float(r.Turnover_INR))) else 0.0
+                rows.append([str(r.date_str)[:10], round(float(r.High), 2), round(float(r.Low), 2), round(float(r.Close), 2), round(turn, 0)])
+            series[sym_u] = rows
+        hist_obj = {"sectors": sectors, "series": series}
+
+    sectors = hist_obj.get("sectors") or {}
+    series = hist_obj.get("series") or {}
+    if not series:
+        print("REFUSE_V25_STATE_OVERWRITE | empty seed series")
+        return {"ok": False, "reason": "EMPTY_SERIES"}
+
+    # Append official UDiFF Bhavcopy row for `bhav_date` (idempotent dedup by date_str)
+    if bhav_date and bhav_today:
+        for sym_u, rows in series.items():
+            b = bhav_today.get(sym_u)
+            if not b or float(b.get("close", 0.0)) <= 0:
+                continue
+            hi = float(b.get("high") or b["close"])
+            lo = float(b.get("low") or b["close"])
+            cl = float(b["close"])
+            turn = float(b.get("turnover") or (float(b.get("qty", 0.0)) * cl))
+            if rows and str(rows[-1][0]) == bhav_date:
+                rows[-1] = [bhav_date, round(hi, 2), round(lo, 2), round(cl, 2), round(turn, 0)]
+            elif not rows or str(rows[-1][0]) < bhav_date:
+                rows.append([bhav_date, round(hi, 2), round(lo, 2), round(cl, 2), round(turn, 0)])
+            if len(rows) > 60:
+                del rows[:-60]
+
+    ban_set = {str(s).upper() for s in (fo_ban or [])}
+    stocks_out: Dict[str, Dict[str, Any]] = {}
+    latest_dates: List[str] = []
+    for sym_u, rows in sorted(series.items()):
+        if len(rows) < 20:
+            continue
+        closes = [float(r[3]) for r in rows]
+        highs = [float(r[1]) for r in rows]
+        lows = [float(r[2]) for r in rows]
+        turns = [float(r[4]) for r in rows]
+        prev_c = closes[-1]
+        if prev_c <= 0:
+            continue
+        sma50 = float(np.mean(closes[-50:]))
+        ret_5d = ((closes[-1] / closes[-6]) - 1.0) * 100.0 if len(closes) >= 6 and closes[-6] > 0 else 0.0
+        adv20 = float(np.mean(turns[-20:])) if len(turns) >= 20 else float(np.mean(turns))
+        trs = [max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1])) for i in range(1, len(rows))]
+        atr14_pct = ((sum(trs[-14:]) / min(14, len(trs))) / prev_c) * 100.0 if trs else 2.5
+        mis_lev = float(((mis_map or {}).get(sym_u) or {}).get("mis_multiplier", 5.0))
+        if mis_lev < 4.0:
+            continue
+        t1_d = str(rows[-1][0])
+        latest_dates.append(t1_d)
+        stocks_out[sym_u] = {
+            "symbol": sym_u,
+            "sector": sectors.get(sym_u, "MISC"),
+            "t1_date": t1_d,
+            "prev_close": round(prev_c, 2),
+            "sma50_t1": round(sma50, 2),
+            "above_50dma": bool(prev_c > sma50),
+            "ret_5d_pct": round(ret_5d, 2),
+            "adv_inr": round(adv20, 0),
+            "atr14_pct": round(atr14_pct, 2),
+            "mis_leverage": mis_lev,
+            "fo_ban": sym_u in ban_set,
+        }
+
+    eff_t1_date = max(latest_dates) if latest_dates else bhav_date
+    if not str(eff_t1_date or "").strip() or len(stocks_out) < 150:
+        print(f"REFUSE_V25_STATE_OVERWRITE | eff_t1_date={eff_t1_date!r} | stocks={len(stocks_out)} (<150)")
+        return {"ok": False, "reason": "TOO_FEW_STOCKS", "count": len(stocks_out)}
+
+    _atomic_write_json(hist_path, {"updated_ist": now_ist.strftime("%Y-%m-%d %H:%M:%S"), "t1_date": eff_t1_date, "sectors": sectors, "series": series})
+    state_payload = {
+        "schema_version": "25.1.0",
+        "t1_date": eff_t1_date,
+        "bhav_date": bhav_date,
+        "generated_ist": now_ist.strftime("%Y-%m-%d %H:%M:%S"),
+        "stock_count": len(stocks_out),
+        "stocks": stocks_out,
+    }
+    _atomic_write_json(state_path, state_payload)
+    print(f"V25 T-1 State OK | t1_date={eff_t1_date} | stocks={len(stocks_out)} | state={state_path.name}")
+    return {"ok": True, "t1_date": eff_t1_date, "stock_count": len(stocks_out)}
 
 
 def _load_nse_holidays() -> set[str]:

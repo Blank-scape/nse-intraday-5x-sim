@@ -24,6 +24,7 @@ import pandas as pd
 ROOT_DIR = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT_DIR / "scripts"))
 
+from archive_5m_and_drift import append_5m_bars_to_archive, load_5m_archive
 from intraday_core import (
     build_causal_pre0908_blackout_set,
     compute_t1_midsmall_state,
@@ -32,8 +33,12 @@ from intraday_core import (
     rank_preopen_dislocation_candidates,
     size_open_dislocation_ticket,
 )
-from live_feeds import compute_realized_auction_slip_bps, parse_nse_preopen_payload
-from live_runner import replay_v25_dry_run_date
+from live_feeds import (
+    compute_realized_auction_slip_bps,
+    filter_prev_close_split_anomalies,
+    parse_nse_preopen_payload,
+)
+from live_runner import _load_v25_t1_state_fresh, _rehydrate_open_positions, replay_v25_dry_run_date
 from live_state import LiveStateDB
 
 
@@ -154,7 +159,7 @@ def test_preopen_parser_slip_telemetry_and_sqlite_v25_schema() -> None:
 
 def test_v25_dry_run_replay_3_active_dates() -> None:
     cfg = load_v25_contract()
-    assert cfg["schema_version"] == "25.0.0"
+    assert cfg["schema_version"] == "25.1.0"
     assert cfg["sleeves"]["long_gap_dn"]["enabled"] is True
     assert cfg["sleeves"]["short_gap_up"]["enabled"] is True
     if not (ROOT_DIR / "data" / "research" / "ms_5m_60d_full321.parquet").exists():
@@ -163,6 +168,104 @@ def test_v25_dry_run_replay_3_active_dates() -> None:
     for d in ["2026-11-19", "2026-12-14", "2026-12-15"]:
         res = replay_v25_dry_run_date(d)
         assert res["ok"] is True
-        assert res["contract_schema_version"] == "25.0.0"
+        assert res["contract_schema_version"] == "25.1.0"
         assert res["sleeve"] == "v25_open_dislocation"
         assert 1 <= len(res["trades"]) <= 3
+
+
+def test_p11_no_double_counted_slippage_and_pessimistic_gap_stop() -> None:
+    cand = {"date": "2026-12-10", "symbol": "TESTCO", "sector": "IT", "sleeve": "MS_GAP_DN_ABOVE_50DMA", "direction": "LONG", "iep_0909_px": 1000.0, "sl_pct": 0.02, "adv_inr": 1e9, "mis_leverage": 5.0}
+    tkt = size_open_dislocation_ticket(cand, fill_px_raw=1000.0, equity_inr=100000.0)
+    assert tkt["ok"] is True
+    # Entry MUST remain unslipped at open_0915_px (15 bps booked ONCE in friction)
+    assert tkt["entry_px"] == 1000.0
+    assert tkt["modeled_entry_slip_bps"] == 15.0
+
+    # Gap-through stop on LONG: bar opens at 970 below SL 979.65 -> fill at 970 (pessimistic!)
+    # Also include stale bar from wrong date '2026-12-09' that must be ignored.
+    bars = [
+        {"d": "2026-12-09", "minutesIst": 600, "o": 500.0, "h": 505.0, "l": 495.0, "c": 500.0},
+        {"d": "2026-12-10", "minutesIst": 560, "o": 970.0, "h": 985.0, "l": 965.0, "c": 975.0},
+    ]
+    ex = evaluate_open_dislocation_exit(tkt, bars, eod_min=915, entry_min=555)
+    assert ex["exit_reason"] == "HARD_SL_HIT"
+    assert ex["exit_px"] == 970.0
+    assert ex["exit_min"] == 560
+
+    # Short gap-through: opens at 1030 above SL 1020 -> fill at 1030
+    tkt_s = {**tkt, "direction": "SHORT", "sl_px": 1020.0}
+    ex_s = evaluate_open_dislocation_exit(tkt_s, [{"d": "2026-12-10", "minutesIst": 560, "o": 1030.0, "h": 1035.0, "l": 1010.0, "c": 1015.0}], eod_min=915, entry_min=555)
+    assert ex_s["exit_reason"] == "HARD_SL_HIT"
+    assert ex_s["exit_px"] == 1030.0
+
+
+def test_p11_stale_t1_refusal_and_split_cliff_guard() -> None:
+    import json
+
+    with tempfile.TemporaryDirectory() as td:
+        st_file = Path(td) / "v25_state.json"
+        st_file.write_text(json.dumps({
+            "t1_date": "2026-12-01",
+            "stocks": {"AAA": {"symbol": "AAA", "prev_close": 1000.0}},
+        }), encoding="utf-8")
+        st, ban, note = _load_v25_t1_state_fresh("2026-12-22", load_v25_contract(), state_path=st_file, fallback_parquet=Path(td) / "none.parquet", max_stale_days=4)
+        assert st == {} and "STALE_CACHE_JSON" in note
+
+    # Split-cliff guard (>2% previousClose mismatch)
+    clean, skipped = filter_prev_close_split_anomalies(
+        {"OKCO": 100.0, "SPLITCO": 500.0},
+        {"OKCO": 100.5, "SPLITCO": 500.0},
+        {"OKCO": {"prev_close": 100.0}, "SPLITCO": {"prev_close": 1000.0}},
+        max_pct_diff=2.0,
+    )
+    assert "OKCO" in clean and "SPLITCO" not in clean
+    assert len(skipped) == 1 and skipped[0]["symbol"] == "SPLITCO"
+
+    # Nifty 50 constituent-only IEP gap fallback (ignores non-Nifty penny noise)
+    p = parse_nse_preopen_payload({
+        "data": [
+            {"metadata": {"symbol": "TCS", "iep": 4040.0, "previousClose": 4000.0}},
+            {"metadata": {"symbol": "RANDOMPENNY", "iep": 200.0, "previousClose": 100.0}},
+        ]
+    })
+    assert p["nifty_iep_gap_pct"] == 1.0
+
+
+def test_p11_sqlite_restart_rehydration_and_monthly_parquet_merge() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        db = LiveStateDB(Path(td) / "rehyd.db")
+        db.upsert_shadow_position({"trade_id": "v24_1", "symbol": "TCS", "direction": "LONG", "playbook": "E1_ORB_DRIVE", "entry_ts": "2026-12-22 09:40:05", "entry_px": 4000.0, "sl_px": 3960.0, "t1_px": 4080.0, "qty": 10, "status": "OPEN", "sleeve": "v24_core"})
+        db.upsert_shadow_position({"trade_id": "v25_1", "symbol": "MFSL", "direction": "LONG", "playbook": "MS_GAP_DN_ABOVE_50DMA", "entry_ts": "2026-12-22 09:15:02", "entry_px": 1400.0, "sl_px": 1372.0, "t1_px": 0.0, "qty": 35, "status": "OPEN", "sleeve": "v25_open_dislocation"})
+        v24, v25 = _rehydrate_open_positions(db, "2026-12-22")
+        db.close()
+        assert "v24_1" in v24 and "v25_1" in v25
+
+        # Monthly Parquet partition append + transparent legacy merge
+        p_dir = Path(td) / "archive_5m"
+        leg = Path(td) / "legacy.parquet"
+        idx_nov = pd.date_range("2026-11-28 03:45", periods=2, freq="5min", tz="UTC")
+        idx_dec = pd.date_range("2026-12-22 03:45", periods=2, freq="5min", tz="UTC")
+        df_nov = pd.DataFrame({"Open": [100.0, 101.0], "High": [102.0, 102.0], "Low": [99.0, 100.0], "Close": [101.0, 101.5], "Volume": [10, 20]}, index=idx_nov)
+        df_dec = pd.DataFrame({"Open": [200.0, 201.0], "High": [202.0, 202.0], "Low": [199.0, 200.0], "Close": [201.0, 201.5], "Volume": [30, 40]}, index=idx_dec)
+        res = append_5m_bars_to_archive({"TCS.NS": pd.concat([df_nov, df_dec])}, archive_path=leg, parts_dir=p_dir)
+        assert res["ok"] is True and res["mode"] == "monthly_partitioned"
+        assert sorted(res["parts_updated"]) == ["2026-11.parquet", "2026-12.parquet"]
+        merged = load_5m_archive(leg, p_dir)
+        assert len(merged) == 4 and sorted(merged["date_str"].unique().tolist()) == ["2026-11-28", "2026-12-22"]
+
+
+def test_p11_earnings_exempt_on_long_only() -> None:
+    cfg = load_v25_contract()
+    assert cfg["schema_version"] == "25.1.0"
+    assert cfg["universe"]["adv_min_inr"] == 500000000.0
+    td = ["2026-12-21", "2026-12-22"]
+    fil = pd.DataFrame([
+        {"symbol": "EARNCO", "catalyst_type": "EARNINGS", "an_dt": "21-Dec-2026 18:00:00"},
+        {"symbol": "REGCO", "catalyst_type": "REGULATORY_SHOCK", "an_dt": "21-Dec-2026 18:00:00"},
+    ])
+    blk_l = build_causal_pre0908_blackout_set(fil, td, contract=cfg, direction="LONG")
+    blk_s = build_causal_pre0908_blackout_set(fil, td, contract=cfg, direction="SHORT")
+    assert ("EARNCO", "2026-12-22") not in blk_l
+    assert ("EARNCO", "2026-12-22") in blk_s
+    assert ("REGCO", "2026-12-22") in blk_l
+    assert ("REGCO", "2026-12-22") in blk_s
