@@ -3061,12 +3061,20 @@ function resolveFiiPack_(quantCachePack, dateStr, fetchLive, cache, ss) {
 }
 
 function triggerGithubQuantEod1900(nowDateOpt) {
-  const clk = getIstClock_(nowDateOpt);
+  const safeDate = (nowDateOpt instanceof Date || typeof nowDateOpt === "number" || typeof nowDateOpt === "string") ? nowDateOpt : undefined;
+  const clk = getIstClock_(safeDate);
   if (!clk.isWeekday || NSE_HOLIDAYS[clk.dateStr]) {
     Logger.log("Skipping EOD GH dispatch on non-trading day: " + clk.dateStr);
     return { ok: false, skipped: true, status: 0, reason: "WEEKEND_OR_HOLIDAY" };
   }
-  return triggerGithubQuantFactory("eod");
+  const res = triggerGithubQuantFactory("eod");
+  if (!res || !res.ok) {
+    try {
+      const ss = SpreadsheetApp.getActiveSpreadsheet();
+      if (ss) logAiTelemetry_(ss, PropertiesService.getScriptProperties(), clk, "GH_DISPATCH_EOD", "SYSTEM", "FAIL", "eod HTTP " + (res ? res.status : 0) + " (" + (res ? res.reason : "ERR") + ")");
+    } catch (eLog) {}
+  }
+  return res;
 }
 function triggerGithubQuantPremarketManual() {
   const res = triggerGithubQuantFactory("premarket");
@@ -3175,7 +3183,11 @@ function masterHeartbeat1m_(isManual, forceScan, opts) {
 
   try {
     if (dueGh0810) {
-      try { triggerGithubQuantFactory("premarket"); } catch (eGh1) { Logger.log("dueGh0810 err: " + eGh1.message); }
+      let gh0810Res = null;
+      try { gh0810Res = triggerGithubQuantFactory("premarket"); } catch (eGh1) { Logger.log("dueGh0810 err: " + eGh1.message); gh0810Res = { ok: false, status: 0, reason: eGh1.message }; }
+      if (!gh0810Res || !gh0810Res.ok) {
+        try { logAiTelemetry_(ss, props, clock, "GH_DISPATCH_0810", "SYSTEM", "FAIL", "premarket HTTP " + (gh0810Res ? gh0810Res.status : 0) + " (" + (gh0810Res ? gh0810Res.reason : "ERR") + ")"); } catch (eLog) {}
+      }
       sys = saveSysPatchLocked_(function (s) { s.gh0810 = true; });
       if (!isManual && !dueGhCache && !dueP0B) return;
     }
@@ -3189,7 +3201,11 @@ function masterHeartbeat1m_(isManual, forceScan, opts) {
       if (!isManual && !dueP0B && clock.hhmm < 908) return;
     }
     if (dueGh0909) {
-      try { triggerGithubQuantFactory("preopen"); } catch (eGh3) { Logger.log("dueGh0909 err: " + eGh3.message); }
+      let gh0909Res = null;
+      try { gh0909Res = triggerGithubQuantFactory("preopen"); } catch (eGh3) { Logger.log("dueGh0909 err: " + eGh3.message); gh0909Res = { ok: false, status: 0, reason: eGh3.message }; }
+      if (!gh0909Res || !gh0909Res.ok) {
+        try { logAiTelemetry_(ss, props, clock, "GH_DISPATCH_0909", "SYSTEM", "FAIL", "preopen HTTP " + (gh0909Res ? gh0909Res.status : 0) + " (" + (gh0909Res ? gh0909Res.reason : "ERR") + ")"); } catch (eLog) {}
+      }
       sys = saveSysPatchLocked_(function (s) { s.gh0909 = true; });
       if (!isManual && !dueGap0913 && !dueHealth0905) return;
     }
