@@ -1,13 +1,13 @@
 {
-  "generated_ist": "2027-01-01 09:10:26",
+  "generated_ist": "2027-01-01 19:01:47",
   "contract_schema_version": "24.2.0",
-  "cache_as_of_date": "2027-01-01",
+  "cache_as_of_date": "2027-01-02",
   "nse_txn_pct": 3.07e-05,
   "slippage_mode": "ADV_TIERED_BPS",
   "archive": {
     "exists": true,
-    "rows_total": 97200,
-    "dates_count": 18,
+    "rows_total": 102600,
+    "dates_count": 19,
     "symbols_count": 72
   },
   "bridge_status": "CONNECTED",
